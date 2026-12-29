@@ -11,7 +11,7 @@ Editable scope:
 - src/components/gym/IsometricGymCanvas.tsx
 
 Workflow:
-1. Before editing, run `pnpm build && pnpm run pixel-peep -- --out temp/peep-before --label before-lane-d --verify-determinism`.
+1. Before editing, run `pnpm install && pnpm build && pnpm run pixel-peep -- --out temp/peep-before --label before-lane-d --verify-determinism`.
 2. Redesign the `club` renderer path:
    - Replace `oval()` radial-gradient spheres and thick `lineCap: 'round'` tubes with crisp faceted architectural polygons and fine dark ink contour edges (`#232830`).
    - Replace the pastel rainbow HEVY wall mural with clean architectural concrete/limestone + tall mullions/glazing + subtle matte architectural signage.

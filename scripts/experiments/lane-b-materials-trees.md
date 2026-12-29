@@ -9,7 +9,7 @@ Editable scope:
 - src/components/gym/topdown/topdownPalette.ts
 
 Workflow:
-1. Before editing, run `pnpm build && pnpm run pixel-peep -- --out temp/peep-before --label before-lane-b --verify-determinism`.
+1. Before editing, run `pnpm install && pnpm build && pnpm run pixel-peep -- --out temp/peep-before --label before-lane-b --verify-determinism`.
 2. Implement (all deterministic PRNG-seeded, zero Math.random()):
    - Cached offscreen pattern canvases (`createPattern`) for subtle limestone/concrete speckle, warm oak plank woodgrain + end joints, brushed rubber mat texture, subtle asphalt aggregate, and alternating sprint-turf mowing stripes.
    - Replace concentric-circle trees in `drawTopDownTree` with multi-lobed organic architectural ink-and-wash canopies (clustered scalloped foliage lobes, fine branch/ink rim detail, warm sunlit crown side + cool shaded side, and ground cast shadow).

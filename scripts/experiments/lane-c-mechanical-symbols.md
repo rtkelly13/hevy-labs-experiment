@@ -8,7 +8,7 @@ Editable scope:
 - src/components/gym/topdown/topdownPalette.ts
 
 Workflow:
-1. Before editing, run `pnpm build && pnpm run pixel-peep -- --out temp/peep-before --label before-lane-c --verify-determinism`.
+1. Before editing, run `pnpm install && pnpm build && pnpm run pixel-peep -- --out temp/peep-before --label before-lane-c --verify-determinism`.
 2. Upgrade overhead mechanical drawings:
    - Power racks & deadlift stages: distinct oak inlay planks + rubber bumper wings, four steel upright posts with spotter arms, barbell sleeve/knurling markings, calibrated red/blue/yellow bumper plates, and plate storage pegs.
    - Benches, cable crossovers, lat pulldowns, leg presses, treadmills, RowErgs, BikeErgs: crisp steel frame rails, stitched seat cushions, pulley guide rods, flywheel housings, and tread deck belts.

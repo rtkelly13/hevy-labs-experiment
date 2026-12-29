@@ -21,7 +21,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   analyzeImage,
   compareImages,
@@ -191,12 +191,30 @@ function startLocalServer(port) {
 }
 
 async function tryLoadPlaywright() {
-  for (const mod of ['playwright', 'playwright-core']) {
+  const candidates = ['playwright', 'playwright-core'];
+  if (process.env.PLAYWRIGHT_MODULE_PATH) {
+    candidates.unshift(pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href);
+  }
+
+  // Auto-discover mise/global playwright installs (e.g. dev-linux ~/.local/share/mise/installs/playwright)
+  const whichPw = spawnSync('mise', ['which', 'playwright'], { encoding: 'utf8' });
+  if (whichPw.status === 0 && whichPw.stdout.trim()) {
+    const binDir = path.dirname(whichPw.stdout.trim());
+    for (const rel of ['../playwright/index.mjs', '../playwright/index.js', '../playwright-core/index.mjs']) {
+      const resolved = path.resolve(binDir, rel);
+      if (existsSync(resolved)) {
+        candidates.push(pathToFileURL(resolved).href);
+      }
+    }
+  }
+
+  for (const mod of candidates) {
     try {
       const loaded = await import(mod);
       if (loaded.chromium) return loaded;
+      if (loaded.default?.chromium) return loaded.default;
     } catch {
-      // Not installed
+      // Not installed at this location
     }
   }
   return null;

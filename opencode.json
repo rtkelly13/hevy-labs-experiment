@@ -1,0 +1,21 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "opencode-go/deepseek-v4-pro",
+  "permission": {
+    "shell": {
+      "pnpm install": "allow",
+      "pnpm install *": "allow",
+      "pnpm build": "allow",
+      "pnpm build *": "allow",
+      "pnpm typecheck": "allow",
+      "pnpm lint": "allow",
+      "pnpm check:tokens": "allow",
+      "pnpm test": "allow",
+      "pnpm test *": "allow",
+      "pnpm run pixel-peep *": "allow",
+      "node scripts/pixel-peep.mjs *": "allow",
+      "git add *": "allow",
+      "git commit *": "allow"
+    }
+  }
+}
