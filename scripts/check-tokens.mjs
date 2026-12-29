@@ -16,6 +16,7 @@ const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../src')
 const SKIP_RELATIVE = new Set([
   'components/gym/palette.ts',
   'components/gym/voxel/materials.ts',
+  'components/gym/topdown/topdownPalette.ts',
 ]);
 
 function walk(dir, found = []) {

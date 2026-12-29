@@ -1,6 +1,6 @@
 import type { LifterAppearance } from './motives';
-import { findGridPath, findStationStandTile, type GridPoint } from './pathfinding';
-import type { GymSpec } from './schema';
+import { findGridPath, findStationStandTile, type GridPoint, type LevelSurface } from './pathfinding';
+import { getDefaultLevel, type GymLevel, type GymScene, type GymSpec } from './schema';
 
 export interface AmbientNpc {
   id: string;
@@ -44,17 +44,25 @@ const NPC_TEMPLATES: ReadonlyArray<{
   },
 ];
 
-function pickRandomStation(gym: GymSpec, avoidId: string | null, seed: number) {
-  const candidates = gym.stations.filter((s) => s.id !== avoidId);
-  if (candidates.length === 0) return gym.stations[0] ?? null;
+function resolveSurface(target: GymLevel | GymScene | GymSpec): LevelSurface {
+  if ('levels' in target) {
+    return getDefaultLevel(target);
+  }
+  return target;
+}
+
+function pickRandomStation(surface: LevelSurface, avoidId: string | null, seed: number) {
+  const candidates = surface.stations.filter((s) => s.id !== avoidId);
+  if (candidates.length === 0) return surface.stations[0] ?? null;
   return candidates[Math.abs(seed) % candidates.length];
 }
 
-export function createAmbientNpcs(gym: GymSpec): AmbientNpc[] {
-  if (gym.stations.length === 0) return [];
-  return NPC_TEMPLATES.slice(0, Math.min(3, gym.stations.length)).map((tpl, idx) => {
-    const startStation = gym.stations[(idx * 2 + 1) % gym.stations.length];
-    const tile = findStationStandTile(gym, startStation);
+export function createAmbientNpcs(target: GymLevel | GymScene | GymSpec): AmbientNpc[] {
+  const surface = resolveSurface(target);
+  if (surface.stations.length === 0) return [];
+  return NPC_TEMPLATES.slice(0, Math.min(3, surface.stations.length)).map((tpl, idx) => {
+    const startStation = surface.stations[(idx * 2 + 1) % surface.stations.length];
+    const tile = findStationStandTile(surface, startStation);
     return {
       id: tpl.id,
       name: tpl.name,
@@ -75,10 +83,11 @@ export function createAmbientNpcs(gym: GymSpec): AmbientNpc[] {
 
 export function stepAmbientNpcs(
   npcs: AmbientNpc[],
-  gym: GymSpec,
+  target: GymLevel | GymScene | GymSpec,
   dt: number,
   tickCounter: number,
 ): void {
+  const surface = resolveSurface(target);
   const safeDt = Math.min(0.1, Math.max(0, dt));
   for (let i = 0; i < npcs.length; i++) {
     const npc = npcs[i];
@@ -88,7 +97,7 @@ export function stepAmbientNpcs(
       npc.pauseSeconds -= safeDt;
       if (npc.pauseSeconds <= 0) {
         const nextStation = pickRandomStation(
-          gym,
+          surface,
           npc.targetStationId,
           tickCounter + i * 7 + Math.round(npc.x * 13 + npc.y * 17),
         );
@@ -96,9 +105,9 @@ export function stepAmbientNpcs(
           npc.pauseSeconds = 4;
           continue;
         }
-        const goal = findStationStandTile(gym, nextStation);
+        const goal = findStationStandTile(surface, nextStation);
         const start = { x: Math.round(npc.x), y: Math.round(npc.y) };
-        const path = findGridPath(gym, start, goal);
+        const path = findGridPath(surface, start, goal);
         npc.path = path;
         npc.pathIndex = 0;
         npc.stepProgress = 0;

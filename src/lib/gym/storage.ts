@@ -14,16 +14,49 @@ export function loadSavedGyms(): GymSpec[] {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
+    if (!Array.isArray(parsed)) {
+      window.localStorage.removeItem(STORAGE_KEY);
+      cachedRaw = null;
+      cachedParsed = EMPTY_GYMS;
+      return [];
+    }
+
     const valid: GymSpec[] = [];
+    let hadInvalid = false;
     for (const item of parsed) {
       const result = parseGymSpec(item);
       if (result.ok) {
         valid.push(result.gym);
+      } else {
+        hadInvalid = true;
       }
     }
+
+    // Prune stale non-0.1-beta entries so reload never replays incompatible layouts.
+    if (hadInvalid) {
+      try {
+        if (valid.length === 0) {
+          window.localStorage.removeItem(STORAGE_KEY);
+          cachedRaw = null;
+        } else {
+          const cleaned = JSON.stringify(valid);
+          window.localStorage.setItem(STORAGE_KEY, cleaned);
+          cachedRaw = cleaned;
+        }
+      } catch {
+        // Ignore storage write errors in restricted environments.
+      }
+    }
+
     return valid;
   } catch {
+    try {
+      window.localStorage.removeItem(STORAGE_KEY);
+      cachedRaw = null;
+      cachedParsed = EMPTY_GYMS;
+    } catch {
+      // Ignore storage cleanup errors.
+    }
     return [];
   }
 }
@@ -35,8 +68,9 @@ export function getSavedGymsSnapshot(): readonly GymSpec[] {
     if (raw === cachedRaw) {
       return cachedParsed;
     }
-    cachedRaw = raw;
-    cachedParsed = loadSavedGyms();
+    const loaded = loadSavedGyms();
+    cachedRaw = window.localStorage.getItem(STORAGE_KEY);
+    cachedParsed = loaded.length === 0 ? EMPTY_GYMS : loaded;
     return cachedParsed;
   } catch {
     return EMPTY_GYMS;

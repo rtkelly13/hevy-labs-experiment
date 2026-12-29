@@ -8,7 +8,7 @@ import type {
   WallStyle,
 } from './schema';
 
-export type StationCategory = 'strength' | 'functional' | 'cardio' | 'decor';
+export type StationCategory = 'strength' | 'functional' | 'cardio' | 'wet' | 'decor';
 
 export interface StationDefinition {
   kind: StationKind;
@@ -34,6 +34,11 @@ export const FLOOR_CATALOG: readonly FloorDefinition[] = [
   { kind: 'concrete', name: 'Raw Concrete', walkable: true },
   { kind: 'mat', name: 'Foam Mat', walkable: true },
   { kind: 'void', name: 'Cutout / Void', walkable: false },
+  { kind: 'pool_water', name: 'Pool Water', walkable: false },
+  { kind: 'pool_deck', name: 'Pool Deck', walkable: true },
+  { kind: 'sauna_wood', name: 'Sauna Cedar', walkable: true },
+  { kind: 'wet_tile', name: 'Wet Tile', walkable: true },
+  { kind: 'tile', name: 'Lobby Tile', walkable: true },
 ];
 
 export const STATION_VARIANT_CATALOG: ReadonlyArray<{
@@ -144,8 +149,18 @@ export const STATION_CATALOG: readonly StationDefinition[] = [
     category: 'strength',
     walkable: false,
     isEquipment: true,
-    defaultKeywords: ['cable', 'seated cable row', 'tricep pushdown', 'face pull', 'cable fly', 'cable curl'],
+    defaultKeywords: ['cable', 'seated cable row', 'tricep pushdown', 'face pull', 'cable curl'],
     defaultEquipment: ['cable', 'machine'],
+  },
+  {
+    kind: 'cable_crossover',
+    name: 'Cable Crossover',
+    shortLabel: 'X-OVER',
+    category: 'strength',
+    walkable: false,
+    isEquipment: true,
+    defaultKeywords: ['cable crossover', 'cable fly', 'cable chest fly', 'cable press'],
+    defaultEquipment: ['cable'],
   },
   {
     kind: 'lat_pulldown',
@@ -214,7 +229,27 @@ export const STATION_CATALOG: readonly StationDefinition[] = [
     category: 'cardio',
     walkable: false,
     isEquipment: true,
-    defaultKeywords: ['rowing', 'erg', 'rower', 'skierg'],
+    defaultKeywords: ['rowing', 'erg', 'rower'],
+    defaultEquipment: ['cardio'],
+  },
+  {
+    kind: 'bike_erg',
+    name: 'BikeErg / Air Bike',
+    shortLabel: 'BIKE',
+    category: 'cardio',
+    walkable: false,
+    isEquipment: true,
+    defaultKeywords: ['bike', 'cycling', 'spin', 'assault bike', 'air bike', 'bikeerg', 'stationary bike'],
+    defaultEquipment: ['cardio'],
+  },
+  {
+    kind: 'ski_erg',
+    name: 'SkiErg',
+    shortLabel: 'SKI ERG',
+    category: 'cardio',
+    walkable: false,
+    isEquipment: true,
+    defaultKeywords: ['ski erg', 'skierg', 'ski'],
     defaultEquipment: ['cardio'],
   },
   {
@@ -236,6 +271,66 @@ export const STATION_CATALOG: readonly StationDefinition[] = [
     isEquipment: true,
     defaultKeywords: ['ab wheel', 'plank', 'crunch', 'sit up', 'push up', 'russian twist', 'dead bug', 'stretch'],
     defaultEquipment: ['none', 'other'],
+  },
+  {
+    kind: 'lap_pool',
+    name: '25m Lap Pool',
+    shortLabel: 'POOL',
+    category: 'wet',
+    walkable: false,
+    isEquipment: true,
+    defaultKeywords: ['swim', 'swimming', 'freestyle', 'lap pool', 'breaststroke', 'backstroke'],
+    defaultEquipment: ['cardio', 'other'],
+  },
+  {
+    kind: 'sauna_bench',
+    name: 'Cedar Sauna Bench',
+    shortLabel: 'SAUNA',
+    category: 'wet',
+    walkable: false,
+    isEquipment: false,
+    defaultKeywords: [],
+    defaultEquipment: [],
+  },
+  {
+    kind: 'shower_stall',
+    name: 'Shower Stall',
+    shortLabel: 'SHOWER',
+    category: 'wet',
+    walkable: false,
+    isEquipment: false,
+    defaultKeywords: [],
+    defaultEquipment: [],
+  },
+  {
+    kind: 'changing_bench',
+    name: 'Changing Bench',
+    shortLabel: 'CHANGE',
+    category: 'wet',
+    walkable: false,
+    isEquipment: false,
+    defaultKeywords: [],
+    defaultEquipment: [],
+  },
+  {
+    kind: 'turnstile_gate',
+    name: 'Turnstile Gate',
+    shortLabel: 'GATE',
+    category: 'decor',
+    walkable: true,
+    isEquipment: false,
+    defaultKeywords: [],
+    defaultEquipment: [],
+  },
+  {
+    kind: 'espresso_bar',
+    name: 'Espresso Bar',
+    shortLabel: 'ESPRESSO',
+    category: 'decor',
+    walkable: false,
+    isEquipment: false,
+    defaultKeywords: [],
+    defaultEquipment: [],
   },
   {
     kind: 'smoothie_bar',

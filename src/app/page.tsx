@@ -1,17 +1,24 @@
+import Link from 'next/link';
+import { EmptyState, NoteBlock, PageHeader, StatCard } from '@rtkelly-labs/design-system';
 import {
-  Badge,
-  Button,
-  Card,
-  EmptyState,
-  NoteBlock,
-  PageHeader,
-  StatCard,
-} from '@rtkelly-labs/design-system';
-import { Activity, Clock, Dumbbell, FlaskConical, Layers, ShieldCheck } from 'lucide-react';
-import { ConnectionControls } from '@/components/ConnectionControls';
+  Activity,
+  ArrowRight,
+  Clock,
+  Dumbbell,
+  FlaskConical,
+  Layers,
+  Play,
+  ShieldCheck,
+} from 'lucide-react';
 import { LabShell } from '@/components/LabShell';
+import {
+  OverviewPlanPreview,
+  OverviewQuickConnect,
+} from '@/components/OverviewPlanPreview';
 import { getOAuthConfigStatus } from '@/lib/auth/config';
-import { LAB_EXPERIMENTS } from '@/lib/experiments/registry';
+import { projectWorkoutsOntoGym } from '@/lib/gym/mapper';
+import { PRESET_GYMS } from '@/lib/gym/presets';
+import { workoutDurationMinutes, workoutTonnageKg } from '@/lib/hevy/metrics';
 import { loadLabSnapshot } from '@/lib/hevy/server';
 
 export const dynamic = 'force-dynamic';
@@ -28,6 +35,15 @@ function formatDate(iso: string | null): string {
 export default async function HomePage() {
   const oauth = getOAuthConfigStatus();
   const { context, snapshot, error } = await loadLabSnapshot({ workoutLimit: 30 });
+  const flagshipGym = PRESET_GYMS[0];
+  const projection = snapshot
+    ? projectWorkoutsOntoGym({
+        gym: flagshipGym,
+        workouts: snapshot.workouts,
+        templates: snapshot.exerciseTemplates,
+      })
+    : null;
+  const recentWorkouts = snapshot ? snapshot.workouts.slice(0, 6) : [];
 
   return (
     <LabShell
@@ -36,19 +52,11 @@ export default async function HomePage() {
       userLabel={snapshot?.user.name ?? snapshot?.user.username ?? null}
     >
       <PageHeader
-        title="Hevy Labs Workbench"
-        subtitle="Shared OAuth 2.0, typed Hevy v1 client, and synthetic sandbox ready for 2027 prize challenge experiments."
+        title="Hevy Labs"
+        subtitle="Spatial workout maps, multi-floor gym plans, and two-way Hevy routines."
         icon={FlaskConical}
         accent="primary"
-      >
-        <div className="mt-5 flex flex-wrap items-center gap-2">
-          <Badge accent="info">HEVY API V1</Badge>
-          <Badge accent={oauth.oauthReady ? 'success' : 'warning'}>
-            {oauth.oauthReady ? 'OAUTH CONFIGURED' : 'OAUTH ENV PENDING'}
-          </Badge>
-          <Badge accent="quiet">DESIGN SYSTEM V0.20</Badge>
-        </div>
-      </PageHeader>
+      />
 
       {error && (
         <NoteBlock type="warning" title="HEVY API ERROR">
@@ -66,93 +74,111 @@ export default async function HomePage() {
         </NoteBlock>
       )}
 
+      <OverviewPlanPreview
+        gym={flagshipGym}
+        projection={projection}
+        isLiveTelemetry={snapshot !== null}
+      />
+
       {snapshot ? (
-        <section aria-label="Account Telemetry" className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-          <StatCard
-            title="Total Workouts"
-            value={formatNumber(snapshot.summary.totalWorkouts)}
-            subtitle={`${snapshot.summary.loadedWorkouts} loaded in active window`}
-            icon={Activity}
-            accent="primary"
-          />
-          <StatCard
-            title="Loaded Tonnage"
-            value={`${formatNumber(snapshot.summary.totalTonnageKg)} kg`}
-            subtitle={`${formatNumber(snapshot.summary.workingSets)} working sets (${snapshot.summary.totalSets} total)`}
-            icon={Dumbbell}
-            accent="secondary"
-          />
-          <StatCard
-            title="Routines"
-            value={formatNumber(snapshot.summary.totalRoutines)}
-            subtitle={`${snapshot.summary.uniqueExercises} unique exercises tracked`}
-            icon={Layers}
-            accent="info"
-          />
-          <StatCard
-            title="Avg Session"
-            value={`${snapshot.summary.averageDurationMinutes} min`}
-            subtitle={`Latest workout: ${formatDate(snapshot.summary.latestWorkoutAt)}`}
-            icon={Clock}
-            accent="success"
-          />
-        </section>
+        <>
+          <section
+            aria-label="Live Training Telemetry"
+            className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4"
+          >
+            <StatCard
+              title="Workouts"
+              value={formatNumber(snapshot.summary.totalWorkouts)}
+              subtitle={`${snapshot.summary.loadedWorkouts} in active window`}
+              icon={Activity}
+              accent="primary"
+            />
+            <StatCard
+              title="Working Sets"
+              value={formatNumber(snapshot.summary.workingSets)}
+              subtitle={`${formatNumber(snapshot.summary.totalSets)} total logged`}
+              icon={Layers}
+              accent="secondary"
+            />
+            <StatCard
+              title="Tonnage"
+              value={`${formatNumber(snapshot.summary.totalTonnageKg)} kg`}
+              subtitle={`${snapshot.summary.uniqueExercises} exercises mapped`}
+              icon={Dumbbell}
+              accent="info"
+            />
+            <StatCard
+              title="Avg Duration"
+              value={`${snapshot.summary.averageDurationMinutes} min`}
+              subtitle={`Latest ${formatDate(snapshot.summary.latestWorkoutAt)}`}
+              icon={Clock}
+              accent="success"
+            />
+          </section>
+
+          {recentWorkouts.length > 0 && (
+            <section aria-label="Recent Workouts Replay" className="flex flex-col gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-display text-lg font-bold uppercase tracking-wider text-content-primary">
+                  Recent Workouts
+                </h2>
+                <Link
+                  href="/lab/explorer"
+                  className="inline-flex items-center gap-1 font-mono text-xs uppercase tracking-wider text-accent-primary hover:underline"
+                >
+                  <span>All workouts</span>
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </Link>
+              </div>
+
+              <div className="border-2 border-edge-strong bg-surface-raised">
+                <ul className="divide-y divide-edge-subtle">
+                  {recentWorkouts.map((workout) => {
+                    const durationMin = workoutDurationMinutes(workout);
+                    const tonnageKg = workoutTonnageKg(workout);
+                    const replayHref = `/lab/gym-world?mode=replay&workout=${encodeURIComponent(workout.id)}`;
+                    return (
+                      <li key={workout.id}>
+                        <Link
+                          href={replayHref}
+                          className="group flex flex-wrap items-center justify-between gap-3 px-4 py-3 hover:bg-surface-sunken"
+                        >
+                          <div className="flex min-w-0 items-center gap-3">
+                            <span className="shrink-0 font-mono text-xs text-content-muted tabular-nums">
+                              {formatDate(workout.start_time)}
+                            </span>
+                            <span className="truncate font-display text-sm font-bold text-content-primary group-hover:text-accent-primary">
+                              {workout.title}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-4 font-mono text-xs">
+                            <span className="text-content-muted tabular-nums">
+                              {workout.exercises.length} ex · {durationMin} min ·{' '}
+                              {formatNumber(tonnageKg)} kg
+                            </span>
+                            <span className="inline-flex items-center gap-1 font-bold uppercase tracking-wider text-accent-primary">
+                              <Play className="h-3 w-3" aria-hidden="true" />
+                              Replay
+                            </span>
+                          </div>
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            </section>
+          )}
+        </>
       ) : (
         <EmptyState
           headingLevel={2}
           icon={<ShieldCheck className="h-10 w-10" aria-hidden="true" />}
-          title="Connect a Hevy account or enter Demo Mode"
-          description="Authenticate via Hevy OAuth 2.0 to pull live workouts and routines, or launch the deterministic 8-week synthetic dataset to start prototyping immediately."
-          action={<ConnectionControls mode={context.mode} oauthReady={oauth.oauthReady} />}
+          title="Connect Hevy or launch Demo Mode"
+          description="Overlay live workouts onto the floorplan, replay sessions station by station, or explore the 8-week sample dataset."
+          action={<OverviewQuickConnect oauthReady={oauth.oauthReady} />}
         />
       )}
-
-      <section aria-label="Lab Modules" className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-display text-xl font-bold uppercase tracking-wider text-content-primary">
-            [ Lab Modules &amp; Experiment Slots ]
-          </h2>
-          <span className="font-mono text-xs text-content-muted">
-            src/lib/experiments/registry.ts
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          {LAB_EXPERIMENTS.map((experiment) => {
-            const isSlot = experiment.status === 'slot';
-            return (
-              <Card
-                key={experiment.id}
-                variant="panel"
-                weight={isSlot ? 'quiet' : 'strong'}
-                accent={isSlot ? 'quiet' : 'primary'}
-                badge={`${experiment.category} · ${experiment.status}`}
-                title={experiment.title}
-                description={experiment.summary}
-              >
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {experiment.requiredScopes.length > 0 ? (
-                      experiment.requiredScopes.map((scope) => (
-                        <Badge key={scope} accent="quiet">
-                          {scope}
-                        </Badge>
-                      ))
-                    ) : (
-                      <Badge accent="quiet">no scopes</Badge>
-                    )}
-                  </div>
-                  {!isSlot && (
-                    <Button href={experiment.href} variant="secondary" size="sm">
-                      OPEN MODULE
-                    </Button>
-                  )}
-                </div>
-              </Card>
-            );
-          })}
-        </div>
-      </section>
     </LabShell>
   );
 }

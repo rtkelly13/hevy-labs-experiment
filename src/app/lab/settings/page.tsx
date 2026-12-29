@@ -2,6 +2,7 @@ import { headers } from 'next/headers';
 import {
   Badge,
   Card,
+  MetadataGrid,
   NoteBlock,
   PageHeader,
   Table,
@@ -10,12 +11,14 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  TermGrid,
 } from '@rtkelly-labs/design-system';
 import { Settings } from 'lucide-react';
 import { ConnectionControls } from '@/components/ConnectionControls';
 import { LabShell } from '@/components/LabShell';
 import { getOAuthConfigStatus } from '@/lib/auth/config';
 import { getHevyContext } from '@/lib/hevy/server';
+import { CopyableEndpoint } from './CopyableEndpoint';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,6 +35,9 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
 
   const oauth = getOAuthConfigStatus(originUrl);
   const context = await getHevyContext();
+  const webhookSecretSet = Boolean(process.env.HEVY_WEBHOOK_SECRET?.trim());
+  const webhookOrigin = new URL(oauth.callbackUrl).origin;
+  const webhookUrl = `${webhookOrigin}/api/hevy/webhook`;
 
   const envRows = [
     {
@@ -50,9 +56,32 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
       purpose: '32+ byte secret for AES-256-GCM encrypted HttpOnly cookie',
     },
     {
+      name: 'HEVY_WEBHOOK_SECRET (optional)',
+      present: webhookSecretSet,
+      purpose: 'Bearer or x-hevy-webhook-secret guard for POST /api/hevy/webhook',
+    },
+    {
       name: 'HEVY_API_KEY (optional local)',
       present: oauth.hasLocalApiKey,
       purpose: 'Optional personal key fallback for local dev only',
+    },
+  ];
+
+  const integrationTerms = [
+    {
+      term: 'OAuth Scopes',
+      scale: oauth.scopes.join(' · '),
+      children: 'Requested at authorization time for workout telemetry and two-way routine writes.',
+    },
+    {
+      term: 'Webhook Receiver',
+      scale: 'POST /api/hevy/webhook · 25-event buffer',
+      children: 'Ingests workout completion pings and feeds GET /api/hevy/events for live floorplan pulses.',
+    },
+    {
+      term: 'Two-Way Routine API',
+      scale: 'POST /api/hevy/routines · PUT /api/hevy/routines/[id]',
+      children: 'Pushes spatial routines and reordered sequences to Hevy, or simulates cleanly in Demo Mode.',
     },
   ];
 
@@ -60,7 +89,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
     <LabShell mode={context.mode} oauthReady={oauth.oauthReady}>
       <PageHeader
         title="OAuth & Diagnostics"
-        subtitle="Verify developers.hevy.com OAuth settings, redirect URI, least-privilege scopes, and Vercel environment variables."
+        subtitle="OAuth callback, scopes, webhook receiver, and server environment status."
         icon={Settings}
         accent="secondary"
       />
@@ -74,28 +103,39 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
       <Card
         variant="panel"
         accent={oauth.oauthReady ? 'success' : 'warning'}
-        badge={oauth.oauthReady ? 'READY FOR OAUTH' : 'CONFIGURATION NEEDED'}
-        title="Connection Controls"
-        description="Register this callback URI in developers.hevy.com -> OAuth App -> Redirect URIs. New apps immediately support up to 10 test accounts with no manual review."
+        title="Connection & Endpoints"
       >
         <div className="mt-4 flex flex-col gap-4">
-          <div className="border-2 border-edge-strong bg-surface-raised p-3 font-mono text-xs text-content-primary">
-            <span className="text-content-muted">CALLBACK URI: </span>
-            <span>{oauth.callbackUrl}</span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-xs uppercase text-content-muted">SCOPES:</span>
-            {oauth.scopes.map((scope) => (
-              <Badge key={scope} accent="info">
-                {scope}
-              </Badge>
-            ))}
-          </div>
+          <MetadataGrid
+            items={[
+              {
+                label: 'CALLBACK URI',
+                value: <CopyableEndpoint value={oauth.callbackUrl} label="callback URI" />,
+              },
+              {
+                label: 'WEBHOOK ENDPOINT',
+                value: <CopyableEndpoint value={webhookUrl} label="webhook endpoint" />,
+              },
+              {
+                label: 'WEBHOOK AUTH',
+                value: (
+                  <Badge accent={webhookSecretSet ? 'success' : 'info'}>
+                    {webhookSecretSet ? 'SECRET ENFORCED' : 'OPEN SANDBOX'}
+                  </Badge>
+                ),
+              },
+              {
+                label: 'SCOPES',
+                value: <span className="font-mono text-xs">{oauth.scopes.join(', ')}</span>,
+              },
+            ]}
+          />
 
           <ConnectionControls mode={context.mode} oauthReady={oauth.oauthReady} />
         </div>
       </Card>
+
+      <TermGrid label="Integration Endpoints" terms={integrationTerms} />
 
       <Table label="Environment Variable Checklist" density="compact">
         <TableHeader>

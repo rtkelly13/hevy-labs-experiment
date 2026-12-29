@@ -20,7 +20,7 @@ export default async function ExplorerPage() {
     >
       <PageHeader
         title="Data Explorer"
-        subtitle="Inspect workouts, routines, exercise templates, and raw JSON from your connected Hevy account or synthetic sandbox."
+        subtitle="Normalized Hevy v1 snapshot with exercise PR telemetry and Gym Plan links."
         icon={Database}
         accent="info"
       />

@@ -1,11 +1,12 @@
 import type { HevyExerciseTemplate, HevyWorkout, HevyWorkoutExercise } from '@/lib/hevy/types';
 import { STATION_BY_KIND } from './catalog';
-import type { GymSpec, GymStation } from './schema';
+import { getAllStations, type GymSpec, type GymStation } from './schema';
 
 export type HeatmapMetric = 'off' | 'visits' | 'tonnage' | 'sets' | 'recency';
 
 export interface StationHeatStats {
   stationId: string;
+  levelId: string;
   visits: number;
   totalSets: number;
   workingSets: number;
@@ -39,8 +40,69 @@ export interface GymHevyProjection {
   totalExerciseEntries: number;
 }
 
+const GYM_TAG_REGEX = /(?:^|\s)@gym:([a-z0-9][a-z0-9_-]*)/gi;
+
 function normalize(value: string | null | undefined): string {
   return (value ?? '').trim().toLowerCase();
+}
+
+function slugify(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+/**
+ * Extracts `@gym:<id-or-slug>` tags from a Hevy workout description.
+ */
+export function extractGymTags(description: string | null | undefined): string[] {
+  if (!description) return [];
+  const tags: string[] = [];
+  const seen = new Set<string>();
+  for (const match of description.matchAll(GYM_TAG_REGEX)) {
+    const slug = match[1].toLowerCase();
+    if (!seen.has(slug)) {
+      seen.add(slug);
+      tags.push(slug);
+    }
+  }
+  return tags;
+}
+
+export function gymMatchesTag(gym: GymSpec, tag: string): boolean {
+  const normalizedTag = normalize(tag);
+  if (!normalizedTag) return false;
+
+  const idLower = gym.id.toLowerCase();
+  const idWithoutPreset = idLower.replace(/^preset-/, '');
+  const nameSlug = slugify(gym.name);
+  const brandSlug = gym.location?.brand ? slugify(gym.location.brand) : '';
+
+  return (
+    normalizedTag === idLower ||
+    normalizedTag === idWithoutPreset ||
+    normalizedTag === nameSlug ||
+    (brandSlug.length > 0 && normalizedTag === brandSlug)
+  );
+}
+
+/**
+ * Filters workouts to those tagged for `gym` via `@gym:<id-or-slug>` in their description.
+ * By default, untagged workouts are retained unless `includeUntagged` is set to `false`.
+ */
+export function filterWorkoutsForGym(
+  workouts: readonly HevyWorkout[],
+  gym: GymSpec,
+  options?: { includeUntagged?: boolean },
+): HevyWorkout[] {
+  const includeUntagged = options?.includeUntagged ?? true;
+  return workouts.filter((workout) => {
+    const tags = extractGymTags(workout.description);
+    if (tags.length === 0) return includeUntagged;
+    return tags.some((tag) => gymMatchesTag(gym, tag));
+  });
 }
 
 export function matchExerciseToStation(
@@ -137,9 +199,19 @@ export function projectWorkoutsOntoGym(params: {
   workouts: readonly HevyWorkout[];
   templates: readonly HevyExerciseTemplate[];
   referenceTimeMs?: number;
+  filterByGymTag?: boolean;
+  includeUntaggedWhenFiltering?: boolean;
 }): GymHevyProjection {
-  const { gym, workouts, templates } = params;
+  const { gym, templates } = params;
+  const workouts = params.filterByGymTag
+    ? filterWorkoutsForGym(params.workouts, gym, {
+        includeUntagged: params.includeUntaggedWhenFiltering ?? true,
+      })
+    : params.workouts;
+
   const templatesById = new Map(templates.map((t) => [t.id, t]));
+  const allEntries = getAllStations(gym);
+  const allStations = allEntries.map((entry) => entry.station);
 
   const latestWorkoutMs = workouts.reduce((max, w) => {
     const t = Date.parse(w.end_time || w.start_time);
@@ -153,9 +225,10 @@ export function projectWorkoutsOntoGym(params: {
     Map<string, { templateId: string; title: string; sets: number; tonnageKg: number }>
   >();
 
-  for (const station of gym.stations) {
+  for (const { level, station } of allEntries) {
     byStationId[station.id] = {
       stationId: station.id,
+      levelId: level.id,
       visits: 0,
       totalSets: 0,
       workingSets: 0,
@@ -180,7 +253,7 @@ export function projectWorkoutsOntoGym(params: {
     for (const exercise of workout.exercises) {
       totalExerciseEntries += 1;
       const key = exercise.exercise_template_id || exercise.title;
-      const station = matchExerciseToStation(exercise, gym.stations, templatesById);
+      const station = matchExerciseToStation(exercise, allStations, templatesById);
 
       if (!station) {
         const existing = unmappedMap.get(key);
@@ -249,7 +322,7 @@ export function projectWorkoutsOntoGym(params: {
   let maxTonnageKg = 0;
   let maxSets = 0;
 
-  for (const station of gym.stations) {
+  for (const { station } of allEntries) {
     const stats = byStationId[station.id];
     stats.recencyScore = computeRecencyScore(stats.lastUsedAt, referenceMs);
     stats.topExercises = Array.from(stationExerciseMap.get(station.id)?.values() ?? []).sort(

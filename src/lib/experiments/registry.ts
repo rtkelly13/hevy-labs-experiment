@@ -28,9 +28,9 @@ export const LAB_EXPERIMENTS: readonly LabExperiment[] = [
     href: '/lab/gym-world',
     category: 'Data Visualization',
     status: 'candidate',
-    requiredScopes: ['read-workout', 'read-routine'],
+    requiredScopes: ['read-workout', 'read-routine', 'write-routine'],
     summary:
-      'Isometric gym builder with five art directions, open .gym.json interchange format, Hevy station heatmaps, A* workout replay, and Community Gym Atlas map.',
+      'Multi-Floor Architectural Gym Atlas with two-way Hevy routine sync, live post-workout floorplan pulses, station heatmaps, superset risk audit, and A* workout replay.',
   },
   {
     id: 'explorer',
@@ -41,7 +41,7 @@ export const LAB_EXPERIMENTS: readonly LabExperiment[] = [
     status: 'foundation',
     requiredScopes: ['read-workout', 'read-routine'],
     summary:
-      'Inspect live or synthetic workouts, routines, exercise templates, and raw Hevy API payloads while ideating.',
+      'Inspect live or synthetic workouts, routines, exercise templates, and raw Hevy API payloads.',
   },
   {
     id: 'settings',
@@ -52,17 +52,6 @@ export const LAB_EXPERIMENTS: readonly LabExperiment[] = [
     status: 'foundation',
     requiredScopes: [],
     summary:
-      'Verify developers.hevy.com OAuth setup, callback URL, least-privilege scopes, and session encryption.',
-  },
-  {
-    id: 'slot-02',
-    slug: 'slot-02',
-    title: 'Experiment Slot 02',
-    href: '/',
-    category: 'Utility',
-    status: 'slot',
-    requiredScopes: ['read-workout', 'read-routine'],
-    summary:
-      'Reserved module slot. Shares the same OAuth session, typed HevyClient, and synthetic demo snapshot automatically.',
+      'Verify Hevy OAuth callback, scopes, webhook receiver status, and server environment variables.',
   },
 ];

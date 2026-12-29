@@ -53,7 +53,12 @@ export type GymMaterialId =
   | 43 // deep pine
   | 44 // tinted glass
   | 45 // coral enamel
-  | 46; // lantern
+  | 46 // lantern
+  | 47 // pool_water
+  | 48 // pool_deck
+  | 49 // sauna_cedar
+  | 50 // wet_tile
+  | 51; // lobby_tile
 
 export const VOXEL_FLAG_EMISSIVE = 0b01;
 
@@ -104,6 +109,11 @@ export const GYM_MATERIAL_RAMPS: Record<GymMaterialId, [string, string, string, 
   44: ['#172439', '#254663', '#437991', '#8ec7cf'],
   45: ['#903431', '#d04a38', '#ff7650', '#ffbb79'],
   46: ['#ed9538', '#ffcc61', '#ffe48a', '#fff6c9'],
+  47: ['#136694', '#1d90c4', '#3bb4e0', '#8ce0fa'], // pool_water
+  48: ['#8f8a7d', '#b8b2a3', '#d4cfc0', '#ebe7db'], // pool_deck
+  49: ['#734322', '#a16032', '#c77f46', '#e6a56c'], // sauna_cedar
+  50: ['#527580', '#739ca8', '#96bfc9', '#c2e2eb'], // wet_tile
+  51: ['#8a929e', '#b3bac7', '#cfd6e0', '#ebf0f5'], // lobby_tile
   41: ['#b0a89c', '#dbd4c8', '#f0ece1', '#fffdf7'], // boutique_cream
 };
 
@@ -371,7 +381,18 @@ export const CLUB = {
   glass: '#92e0e9',
   coral: '#ff724d',
   gold: '#ffc955',
-  floor: { wood: '#efbc86', turf: '#76bb8b', rubber: '#a2b6c2', concrete: '#d0d8d4', mat: '#68c3c4' },
+  floor: {
+    wood: '#efbc86',
+    turf: '#76bb8b',
+    rubber: '#a2b6c2',
+    concrete: '#d0d8d4',
+    mat: '#68c3c4',
+    pool_water: '#4cc3e8',
+    pool_deck: '#e6e0d1',
+    sauna_wood: '#d9985b',
+    wet_tile: '#a8d5de',
+    tile: '#dde3e8',
+  },
 } as const;
 
 export const LIGHT_LAB = {

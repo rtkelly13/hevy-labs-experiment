@@ -45,6 +45,11 @@ const M = {
   CLOTH_VIOLET: 39 as GymMaterialId,
   SMOOTHIE_PINK: 40 as GymMaterialId,
   BOUTIQUE_CREAM: 41 as GymMaterialId,
+  POOL_WATER: 47 as GymMaterialId,
+  POOL_DECK: 48 as GymMaterialId,
+  SAUNA_CEDAR: 49 as GymMaterialId,
+  WET_TILE: 50 as GymMaterialId,
+  LOBBY_TILE: 51 as GymMaterialId,
 } as const;
 
 interface VariantPaletteSwap {
@@ -458,6 +463,140 @@ function buildStationGrid(kind: StationKind): VoxelGrid {
           if (x < 14) g.box(x, 7, z, x, 8, z, M.WATER_WHITE);
         }
       g.box(1, 6, 1, 14, 9, 2, M.IRON);
+      return g;
+    }
+
+    case 'cable_crossover': {
+      const g = new VoxelGrid(16, 16, 24);
+      for (const x of [2, 13]) {
+        weightStack(g, x, 7);
+        g.box(x - 1, 3, 0, x + 1, 12, 1, M.IRON);
+        g.box(x, 4, 2, x, 4, 21, M.CHROME);
+        g.box(x, 11, 2, x, 11, 21, M.IRON);
+        g.box(x, 8, 12, x, 12, 12, M.RUBBER);
+      }
+      g.box(2, 6, 21, 13, 8, 22, M.IRON);
+      g.box(5, 6, 22, 10, 8, 23, M.CHROME);
+      return g;
+    }
+
+    case 'bike_erg': {
+      const g = new VoxelGrid(16, 16, 15);
+      g.box(5, 2, 0, 10, 13, 1, M.IRON);
+      g.box(7, 3, 2, 8, 12, 4, M.IRON);
+      // Fan flywheel up front
+      g.plateDiscX(7, 4, 6, 3.2, M.IRON);
+      g.plateDiscX(8, 4, 6, 3.2, M.CONCRETE);
+      g.set(7, 4, 6, M.HEADBAND);
+      // Seat post + saddle
+      g.box(7, 11, 4, 8, 12, 9, M.CHROME);
+      g.box(6, 10, 9, 9, 13, 10, M.LEATHER);
+      // Handlebar stem + PM5 display
+      g.box(7, 4, 9, 8, 5, 13, M.CHROME);
+      g.box(4, 4, 12, 11, 5, 13, M.RUBBER);
+      g.box(6, 5, 13, 9, 5, 14, M.SCREEN, VOXEL_FLAG_EMISSIVE);
+      return g;
+    }
+
+    case 'ski_erg': {
+      const g = new VoxelGrid(16, 16, 23);
+      // Wood standing deck
+      g.box(3, 4, 0, 12, 14, 1, M.WOOD);
+      // Tall flywheel tower
+      g.box(5, 2, 1, 10, 6, 21, M.IRON);
+      g.plateDiscX(7, 4, 17, 2.8, M.CONCRETE);
+      g.plateDiscX(8, 4, 17, 2.8, M.IRON);
+      // Dual hanging pull cords + handles
+      for (const x of [5, 10]) {
+        g.box(x, 7, 11, x, 7, 21, M.RUBBER);
+        g.box(x, 7, 9, x, 8, 11, M.CHROME);
+      }
+      g.box(6, 6, 12, 9, 6, 14, M.SCREEN, VOXEL_FLAG_EMISSIVE);
+      return g;
+    }
+
+    case 'lap_pool': {
+      const g = new VoxelGrid(16, 16, 12);
+      // Pool coping + shimmering water lane + lane buoy rope + stainless ladder
+      g.box(0, 0, 0, 15, 15, 1, M.POOL_WATER);
+      g.box(0, 0, 1, 15, 1, 2, M.POOL_DECK);
+      g.box(0, 14, 1, 15, 15, 2, M.POOL_DECK);
+      for (let x = 2; x <= 13; x += 2) {
+        g.box(x, 7, 2, x, 8, 2, x % 4 === 0 ? M.PLATE_RED : M.WATER_WHITE);
+      }
+      // Starting block + chrome pool ladder rails
+      g.box(6, 13, 2, 9, 15, 5, M.BOUTIQUE_CREAM);
+      g.box(12, 12, 2, 12, 15, 9, M.CHROME);
+      g.box(14, 12, 2, 14, 15, 9, M.CHROME);
+      g.box(12, 12, 9, 14, 13, 9, M.CHROME);
+      return g;
+    }
+
+    case 'sauna_bench': {
+      const g = new VoxelGrid(16, 16, 13);
+      // Two-tier cedar sauna bench
+      g.box(1, 2, 0, 14, 13, 1, M.SAUNA_CEDAR);
+      g.box(1, 8, 1, 14, 13, 4, M.SAUNA_CEDAR);
+      g.box(1, 2, 1, 14, 8, 8, M.SAUNA_CEDAR);
+      for (let x = 2; x <= 13; x += 3) {
+        g.box(x, 2, 8, x, 8, 8, M.WOOD);
+      }
+      // Glowing cedar stove + hot rocks on right edge
+      g.box(11, 10, 1, 14, 13, 6, M.IRON);
+      g.box(12, 11, 7, 13, 12, 8, M.PLATE_RED, VOXEL_FLAG_EMISSIVE);
+      return g;
+    }
+
+    case 'shower_stall': {
+      const g = new VoxelGrid(16, 16, 22);
+      // Wet-tile tray + corner partition + glass door + rain showerhead
+      g.box(1, 1, 0, 14, 14, 1, M.WET_TILE);
+      g.box(1, 1, 1, 14, 2, 21, M.WET_TILE);
+      g.box(1, 1, 1, 2, 14, 21, M.WET_TILE);
+      g.box(13, 2, 1, 14, 13, 20, M.MIRROR);
+      g.box(7, 2, 10, 8, 3, 19, M.CHROME);
+      g.box(6, 3, 19, 9, 6, 19, M.CHROME);
+      g.box(7, 4, 12, 8, 5, 18, M.WATER_JUG);
+      return g;
+    }
+
+    case 'changing_bench': {
+      const g = new VoxelGrid(16, 16, 9);
+      for (const x of [2, 12]) {
+        g.box(x, 5, 0, x + 1, 10, 5, M.IRON);
+      }
+      g.box(1, 4, 5, 14, 11, 6, M.WOOD);
+      for (const y of [6, 9]) g.box(1, y, 6, 14, y, 6, M.TRIM);
+      // Folded clean gym towel
+      g.box(10, 6, 7, 13, 9, 8, M.BOUTIQUE_CREAM);
+      return g;
+    }
+
+    case 'turnstile_gate': {
+      const g = new VoxelGrid(16, 16, 13);
+      for (const x of [1, 12]) {
+        g.box(x, 4, 0, x + 2, 11, 10, M.CHROME);
+        g.box(x, 5, 10, x + 2, 10, 11, M.IRON);
+        g.set(x + 1, 8, 11, M.SCREEN, VOXEL_FLAG_EMISSIVE);
+      }
+      // Glass swing paddles
+      g.box(4, 7, 4, 6, 8, 9, M.MIRROR);
+      g.box(9, 7, 4, 11, 8, 9, M.MIRROR);
+      return g;
+    }
+
+    case 'espresso_bar': {
+      const g = new VoxelGrid(16, 16, 18);
+      g.box(1, 3, 0, 14, 12, 8, M.TRIM);
+      g.box(0, 2, 8, 15, 13, 9, M.BOUTIQUE_CREAM);
+      // Dual-group brass & chrome espresso machine
+      g.box(2, 4, 10, 9, 9, 15, M.CHROME);
+      g.box(3, 9, 12, 8, 9, 14, M.BRASS);
+      g.box(3, 10, 10, 4, 11, 11, M.WATER_WHITE);
+      g.box(6, 10, 10, 7, 11, 11, M.WATER_WHITE);
+      // Bean hopper grinder + warm café sign
+      g.cylinder(12, 6, 1.5, 10, 15, M.IRON);
+      g.box(11, 5, 15, 13, 7, 17, M.BRASS, VOXEL_FLAG_EMISSIVE);
       return g;
     }
   }

@@ -11,7 +11,7 @@ import {
   Badge,
   type AppNavItem,
 } from '@rtkelly-labs/design-system';
-import { Database, FlaskConical, LayoutDashboard, Settings, Sparkles } from 'lucide-react';
+import { Database, FlaskConical, LayoutDashboard, Settings } from 'lucide-react';
 import { LAB_EXPERIMENTS } from '@/lib/experiments/registry';
 import type { LabConnectionMode } from '@/lib/hevy/types';
 import { ConnectionControls } from './ConnectionControls';
@@ -48,12 +48,12 @@ export function LabShell({ mode, oauthReady, userLabel, children }: LabShellProp
   ];
 
   const prototypeItems: AppNavItem[] = LAB_EXPERIMENTS.filter(
-    (exp) => exp.status !== 'foundation',
+    (exp) => exp.status !== 'foundation' && exp.status !== 'slot',
   ).map((exp) => ({
     id: exp.id,
     label: exp.title,
     href: exp.href,
-    icon: exp.status === 'slot' ? Sparkles : FlaskConical,
+    icon: FlaskConical,
     badge: (
       <Badge accent={exp.status === 'candidate' ? 'primary' : 'quiet'}>
         {exp.status.toUpperCase()}
@@ -74,28 +74,23 @@ export function LabShell({ mode, oauthReady, userLabel, children }: LabShellProp
     <AppSidebar
       label="Hevy Labs Navigation"
       header={
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-1">
           <div className="flex items-center gap-2 font-display text-lg font-extrabold uppercase tracking-wider text-content-primary">
             <FlaskConical className="h-5 w-5 text-accent-primary" aria-hidden="true" />
             <span>HEVY LABS</span>
           </div>
           <p className="font-mono text-xs text-content-muted">
-            &gt; experiment suite · 2027
+            Experiment Suite
           </p>
         </div>
       }
       footer={
-        <div className="flex flex-col gap-2 font-mono text-xs">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-content-muted">SESSION</span>
-            {modeBadge(mode)}
+        userLabel ? (
+          <div className="flex flex-col gap-1 font-mono text-xs">
+            <span className="text-content-muted">ACCOUNT</span>
+            <p className="truncate text-content-primary">{userLabel}</p>
           </div>
-          {userLabel && (
-            <p className="truncate text-content-primary">
-              &gt; {userLabel}
-            </p>
-          )}
-        </div>
+        ) : undefined
       }
     >
       <div className="flex flex-col gap-6">
@@ -111,18 +106,20 @@ export function LabShell({ mode, oauthReady, userLabel, children }: LabShellProp
             }
           }}
         />
-        <AppSidebarNav
-          label="Experiments"
-          heading="LAB MODULES"
-          items={prototypeItems}
-          activeId={activeId}
-          onNavigate={(id) => {
-            const match = prototypeItems.find((item) => item.id === id);
-            if (match?.href) {
-              router.push(match.href);
-            }
-          }}
-        />
+        {prototypeItems.length > 0 && (
+          <AppSidebarNav
+            label="Experiments"
+            heading="LAB MODULES"
+            items={prototypeItems}
+            activeId={activeId}
+            onNavigate={(id) => {
+              const match = prototypeItems.find((item) => item.id === id);
+              if (match?.href) {
+                router.push(match.href);
+              }
+            }}
+          />
+        )}
       </div>
     </AppSidebar>
   );
@@ -137,10 +134,7 @@ export function LabShell({ mode, oauthReady, userLabel, children }: LabShellProp
         </div>
       }
     >
-      <div className="flex flex-wrap items-center gap-3">
-        <span className="font-mono text-xs font-bold uppercase tracking-widest text-content-muted">
-          rtkelly13/hevy-labs-experiment
-        </span>
+      <div className="flex flex-wrap items-center gap-2">
         {modeBadge(mode)}
       </div>
     </AppTopbar>

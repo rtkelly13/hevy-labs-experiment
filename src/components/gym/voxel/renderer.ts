@@ -6,7 +6,7 @@ import type { AvatarFrameState } from '@/lib/gym/replay';
 import {
   DEFAULT_GYM_THEME,
   type FloorKind,
-  type GymSpec,
+  type GymScene,
   type GymStation,
   type SurroundingStyle,
 } from '@/lib/gym/schema';
@@ -86,6 +86,16 @@ function floorMaterialFor(kind: FloorKind, checker: boolean): GymMaterialId {
       return 5;
     case 'mat':
       return 6;
+    case 'pool_water':
+      return 47;
+    case 'pool_deck':
+      return 48;
+    case 'sauna_wood':
+      return 49;
+    case 'wet_tile':
+      return 50;
+    case 'tile':
+      return 51;
     case 'rubber':
     default:
       return checker ? 1 : 2;
@@ -166,7 +176,7 @@ export interface GymVoxelRenderParams {
   effects: LightingMix;
   viewW: number;
   viewH: number;
-  gym: GymSpec;
+  gym: GymScene;
   projection: GymHevyProjection;
   heatmapMetric: HeatmapMetric;
   cam: VoxelCameraState;
@@ -198,7 +208,7 @@ export class GymVoxelRenderer {
    * Bakes the exterior neighborhood ground plane (car park asphalt + stalls,
    * raised sidewalk apron, garden lawn, city crosswalks, or industrial yard).
    */
-  private ensureExteriorPlotCanvas(gym: GymSpec, style: SurroundingStyle): HTMLCanvasElement {
+  private ensureExteriorPlotCanvas(gym: GymScene, style: SurroundingStyle): HTMLCanvasElement {
     const key = `${this.direction}:${gym.id}:${gym.grid.width}x${gym.grid.height}:${style}`;
     if (this.plotCanvas && this.plotCacheKey === key) {
       return this.plotCanvas;
@@ -307,7 +317,7 @@ export class GymVoxelRenderer {
     return canvas;
   }
 
-  private ensureFloorCanvas(gym: GymSpec): HTMLCanvasElement {
+  private ensureFloorCanvas(gym: GymScene): HTMLCanvasElement {
     const key = `${this.direction}:${gym.id}:${gym.updatedAt}:${gym.grid.width}x${gym.grid.height}:${gym.grid.defaultFloor}:${gym.floors.length}`;
     if (this.floorCanvas && this.floorCacheKey === key) {
       return this.floorCanvas;
@@ -334,11 +344,19 @@ export class GymVoxelRenderer {
           ctx.fillStyle = checker ? CLUB.white : CLUB.deep;
           ctx.fillRect(x0, y0, 16, 16);
           ctx.fillStyle = CLUB.white;
-          if (kind === 'wood') {
+          if (kind === 'wood' || kind === 'sauna_wood') {
             for (const offset of [0, 4, 8, 12]) ctx.fillRect(x0, y0 + offset, 16, 1);
           } else if (kind === 'turf') {
             ctx.globalAlpha = 0.75;
             ctx.fillRect(x0 + 7, y0, 1, gy % 3 === 0 ? 16 : 4);
+          } else if (kind === 'pool_water') {
+            ctx.globalAlpha = 0.45;
+            ctx.fillRect(x0 + 2, y0 + 7, 12, 1);
+            ctx.fillRect(x0 + 4, y0 + 12, 8, 1);
+          } else if (kind === 'tile' || kind === 'wet_tile') {
+            ctx.globalAlpha = 0.25;
+            ctx.fillRect(x0, y0 + 15, 16, 1);
+            ctx.fillRect(x0 + 15, y0, 1, 16);
           }
           ctx.globalAlpha = 1;
         } else {
@@ -386,7 +404,7 @@ export class GymVoxelRenderer {
           ctx.fillRect(x0 + 7, y0 + 1, 1, gy % 3 === 0 ? 14 : 4);
           if (gy % 3 === 0) ctx.fillRect(x0 + 5, y0 + 8, 5, 1);
           ctx.globalAlpha = 1;
-        } else if (kind === 'wood') {
+        } else if (kind === 'wood' || kind === 'sauna_wood') {
           ctx.globalAlpha = checker ? 0.09 : 0.16;
           ctx.fillStyle = ART[this.direction].ink;
           ctx.fillRect(x0, y0, 16, 16);
@@ -397,6 +415,12 @@ export class GymVoxelRenderer {
           ctx.fillStyle = ramp[3];
           ctx.fillRect(x0 + 2, y0 + 2, 5, 1);
           ctx.fillRect(x0 + 8, y0 + 7, 5, 1);
+        } else if (kind === 'pool_water') {
+          ctx.fillStyle = ramp[3];
+          ctx.globalAlpha = 0.65;
+          ctx.fillRect(x0 + 2, y0 + 7, 12, 1);
+          ctx.fillRect(x0 + 5, y0 + 12, 6, 1);
+          ctx.globalAlpha = 1;
         }
       }
     }
@@ -540,7 +564,7 @@ export class GymVoxelRenderer {
    */
   private drawNeighborhoodPlinth(
     ctx: CanvasRenderingContext2D,
-    gym: GymSpec,
+    gym: GymScene,
     cam: VoxelCameraState,
     viewW: number,
     viewH: number,
@@ -606,7 +630,7 @@ export class GymVoxelRenderer {
 
   private drawCutawayRoomWalls(
     ctx: CanvasRenderingContext2D,
-    gym: GymSpec,
+    gym: GymScene,
     cam: VoxelCameraState,
     viewW: number,
     viewH: number,

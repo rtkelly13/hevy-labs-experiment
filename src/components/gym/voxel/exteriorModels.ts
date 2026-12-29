@@ -1,4 +1,4 @@
-import type { GymSpec, SurroundingStyle } from '@/lib/gym/schema';
+import { getDefaultLevel, type GymLevel, type GymScene, type GymSpec, type SurroundingStyle } from '@/lib/gym/schema';
 import { VOXEL_FLAG_EMISSIVE, type GymMaterialId } from './materials';
 import { VoxelGrid, bakeVoxelGrid, type BakedVoxelStack } from './voxelGrid';
 
@@ -325,10 +325,14 @@ export function getExteriorPropStack(kind: ExteriorPropKind): BakedVoxelStack {
  * Deterministically populates the exterior plot surrounding the gym based on
  * the gym's grid dimensions and chosen SurroundingStyle.
  */
-export function buildExteriorProps(gym: GymSpec, style: SurroundingStyle): ExteriorPropInstance[] {
+export function buildExteriorProps(
+  gym: GymSpec | GymScene | GymLevel,
+  style: SurroundingStyle,
+): ExteriorPropInstance[] {
   if (style === 'minimal') return [];
-  const W = gym.grid.width;
-  const H = gym.grid.height;
+  const grid = 'levels' in gym ? getDefaultLevel(gym).grid : gym.grid;
+  const W = grid.width;
+  const H = grid.height;
 
   const props: ExteriorPropInstance[] = [];
   // Coordinates here denote object centres, measured from the north-west wall.

@@ -361,6 +361,26 @@ export function drawFloorTile(
       fill = checker ? p.concreteA : p.concreteB;
       edge = p.slabLeft;
       break;
+    case 'pool_water':
+      fill = checker ? p.poolWaterA : p.poolWaterB;
+      edge = p.waterJugSide;
+      break;
+    case 'pool_deck':
+      fill = checker ? p.poolDeckA : p.poolDeckB;
+      edge = p.outlineSoft;
+      break;
+    case 'sauna_wood':
+      fill = checker ? p.saunaWoodA : p.saunaWoodB;
+      edge = p.woodGrain;
+      break;
+    case 'wet_tile':
+      fill = checker ? p.wetTileA : p.wetTileB;
+      edge = p.outlineSoft;
+      break;
+    case 'tile':
+      fill = checker ? p.tileA : p.tileB;
+      edge = p.outlineSoft;
+      break;
     case 'rubber':
     default:
       fill = checker ? p.rubberA : p.rubberB;
@@ -823,6 +843,16 @@ export function drawStationSprite(
         undefined,
         0.75 * alpha,
       );
+      break;
+    }
+
+    default: {
+      drawIsoBox(ctx, cx, cy + 2, 26, 12, 12, {
+        top: p.steelMid,
+        left: p.ironLeft,
+        right: p.ironRight,
+        stroke: p.outline,
+      }, alpha);
       break;
     }
   }

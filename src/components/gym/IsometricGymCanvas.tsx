@@ -1,19 +1,21 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Badge, Button } from '@rtkelly-labs/design-system';
 import { Camera, Layers, Orbit, RotateCcw, RotateCw, ZoomIn, ZoomOut } from 'lucide-react';
 import type { GymHevyProjection, HeatmapMetric } from '@/lib/gym/mapper';
 import type { LifterAppearance, SimsStatusReport } from '@/lib/gym/motives';
 import { createAmbientNpcs, stepAmbientNpcs, type AmbientNpc } from '@/lib/gym/npcSim';
 import type { AvatarFrameState } from '@/lib/gym/replay';
-import type {
-  FloorKind,
-  GymSpec,
-  GymStation,
-  StationKind,
-  StationRotation,
-  StationVariant,
+import {
+  DEFAULT_GYM_THEME,
+  toGymScene,
+  type FloorKind,
+  type GymSpec,
+  type GymStation,
+  type StationKind,
+  type StationRotation,
+  type StationVariant,
 } from '@/lib/gym/schema';
 import {
   createGymCamera,
@@ -29,7 +31,6 @@ import {
 import { ART_DIRECTIONS, type ArtDirection } from './voxel/materials';
 import { LightingLab, type LightingState } from './LightingLab';
 import { BASE_LIGHT, RECIPES, matchingRecipe, type LightingMix } from './voxel/lighting';
-import { DEFAULT_GYM_THEME } from '@/lib/gym/schema';
 import { GymVoxelRenderer, type GymVoxelRenderParams } from './voxel/renderer';
 
 export type BuilderTool =
@@ -40,6 +41,7 @@ export type BuilderTool =
 
 export interface IsometricGymCanvasProps {
   gym: GymSpec;
+  activeLevelId?: string;
   projection: GymHevyProjection;
   heatmapMetric: HeatmapMetric;
   selectedStationId: string | null;
@@ -57,6 +59,7 @@ export interface IsometricGymCanvasProps {
 
 export function IsometricGymCanvas({
   gym,
+  activeLevelId,
   projection,
   heatmapMetric,
   selectedStationId,
@@ -71,6 +74,7 @@ export function IsometricGymCanvas({
   highlightPath = [],
   livePulseEnabled = false,
 }: IsometricGymCanvasProps) {
+  const scene = useMemo(() => toGymScene(gym, activeLevelId), [gym, activeLevelId]);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const compareRef = useRef<HTMLDialogElement>(null);
@@ -80,10 +84,10 @@ export function IsometricGymCanvas({
   const compareLight = comparison !== null && comparison !== 'art';
   const lastFrame = useRef<GymVoxelRenderParams | null>(null);
   const rendererRef = useRef<GymVoxelRenderer | null>(null);
-  const cameraRef = useRef<VoxelCameraState>(createGymCamera(gym.grid.width, gym.grid.height));
-  const npcsRef = useRef<AmbientNpc[]>(createAmbientNpcs(gym));
+  const cameraRef = useRef<VoxelCameraState>(createGymCamera(scene.grid.width, scene.grid.height));
+  const npcsRef = useRef<AmbientNpc[]>(createAmbientNpcs(scene));
   const npcTickRef = useRef<number>(0);
-  const lastGymIdRef = useRef<string>(gym.id);
+  const lastSceneIdRef = useRef<string>(scene.id);
 
   const [direction, setDirection] = useState<ArtDirection>('club');
   const [lighting, setLighting] = useState<LightingState>({
@@ -109,12 +113,12 @@ export function IsometricGymCanvas({
   }>({ active: false, mode: 'pan', moved: false, lastX: 0, lastY: 0 });
 
   useEffect(() => {
-    if (lastGymIdRef.current !== gym.id) {
-      lastGymIdRef.current = gym.id;
-      cameraRef.current = createGymCamera(gym.grid.width, gym.grid.height);
-      npcsRef.current = createAmbientNpcs(gym);
+    if (lastSceneIdRef.current !== scene.id) {
+      lastSceneIdRef.current = scene.id;
+      cameraRef.current = createGymCamera(scene.grid.width, scene.grid.height);
+      npcsRef.current = createAmbientNpcs(scene);
     }
-  }, [gym]);
+  }, [scene]);
 
   useEffect(() => {
     cameraRef.current.sliceSpread = explodedSlices ? 1.85 : 1.0;
@@ -153,12 +157,12 @@ export function IsometricGymCanvas({
   useEffect(() => {
     const camera = cameraRef.current;
     camera.zoom = camera.targetZoom = fitGymZoom(
-      gym.grid.width,
-      gym.grid.height,
+      scene.grid.width,
+      scene.grid.height,
       canvasSize.width,
       canvasSize.height,
     );
-  }, [gym.id, gym.grid.width, gym.grid.height, canvasSize]);
+  }, [scene.id, scene.grid.width, scene.grid.height, canvasSize]);
 
   const renderOnce = useCallback(
     (timeMs: number) => {
@@ -191,6 +195,9 @@ export function IsometricGymCanvas({
             }
           : null;
 
+      const visibleAvatarState =
+        avatarState && avatarState.levelId === scene.levelId ? avatarState : null;
+
       ctx.save();
       ctx.scale(dpr, dpr);
       const frame: GymVoxelRenderParams = {
@@ -199,7 +206,7 @@ export function IsometricGymCanvas({
         effects: lighting.bypass ? BASE_LIGHT : lighting.mix,
         viewW: canvasSize.width,
         viewH: canvasSize.height,
-        gym,
+        gym: scene,
         projection,
         heatmapMetric,
         cam: cameraRef.current,
@@ -207,7 +214,7 @@ export function IsometricGymCanvas({
         selectedStationId,
         hoveredTile,
         ghostStation,
-        avatarState,
+        avatarState: visibleAvatarState,
         playerAppearance,
         plumbobMood,
         ambientNpcs: ambientNpcsEnabled && !builderMode ? npcsRef.current : [],
@@ -235,7 +242,7 @@ export function IsometricGymCanvas({
       divider,
       canvasSize.height,
       canvasSize.width,
-      gym,
+      scene,
       heatmapMetric,
       highlightPath,
       hoveredTile,
@@ -254,10 +261,10 @@ export function IsometricGymCanvas({
     const tick = (now: number) => {
       const dt = (now - prev) / 1000;
       prev = now;
-      stepVoxelCamera(cameraRef.current, dt, gym.grid.width, gym.grid.height, autoRotate);
+      stepVoxelCamera(cameraRef.current, dt, scene.grid.width, scene.grid.height, autoRotate);
       if (ambientNpcsEnabled && !builderMode) {
         npcTickRef.current += 1;
-        stepAmbientNpcs(npcsRef.current, gym, dt, npcTickRef.current);
+        stepAmbientNpcs(npcsRef.current, scene, dt, npcTickRef.current);
       }
       renderOnce(now);
       frameId = window.requestAnimationFrame(tick);
@@ -265,7 +272,7 @@ export function IsometricGymCanvas({
 
     frameId = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(frameId);
-  }, [ambientNpcsEnabled, autoRotate, builderMode, gym, renderOnce]);
+  }, [ambientNpcsEnabled, autoRotate, builderMode, scene, renderOnce]);
 
   const tileFromPointer = (clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
@@ -278,7 +285,7 @@ export function IsometricGymCanvas({
     const { wx, wy } = screenToWorldGround(sx, sy, cam, canvasSize.width, canvasSize.height, yaw);
     const gx = Math.floor(wx / TILE_VOXELS);
     const gy = Math.floor(wy / TILE_VOXELS);
-    if (gx < 0 || gy < 0 || gx >= gym.grid.width || gy >= gym.grid.height) {
+    if (gx < 0 || gy < 0 || gx >= scene.grid.width || gy >= scene.grid.height) {
       return null;
     }
     return { x: gx, y: gy };
@@ -334,7 +341,7 @@ export function IsometricGymCanvas({
       return;
     }
 
-    const hit = gym.stations.find((s) => s.x === tile.x && s.y === tile.y);
+    const hit = scene.stations.find((s) => s.x === tile.x && s.y === tile.y);
     onSelectStation(hit?.id ?? null);
   };
 
@@ -374,7 +381,7 @@ export function IsometricGymCanvas({
   };
 
   const hoveredStation = hoveredTile
-    ? gym.stations.find((s) => s.x === hoveredTile.x && s.y === hoveredTile.y)
+    ? scene.stations.find((s) => s.x === hoveredTile.x && s.y === hoveredTile.y)
     : null;
   const hoveredStats = hoveredStation ? projection.byStationId[hoveredStation.id] : undefined;
 
@@ -383,10 +390,10 @@ export function IsometricGymCanvas({
       <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-edge-strong bg-surface-raised px-3 py-2">
         <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
           <Badge accent="primary">
-            {direction === 'club' && !explodedSlices ? 'CLUB SIM' : 'VOXEL STACK'} · 360°
+            {direction === 'club' && !explodedSlices ? 'CLUB SIM' : 'VOXEL STACK'} · {scene.levelCode}
           </Badge>
           <span className="text-content-muted">
-            {gym.grid.width}×{gym.grid.height} · Q/E turn · Shift+drag orbit
+            {scene.grid.width}×{scene.grid.height} · Q/E turn · Shift+drag orbit
           </span>
           {hoveredTile && (
             <span className="text-content-primary">

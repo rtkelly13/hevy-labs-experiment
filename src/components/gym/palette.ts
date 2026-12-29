@@ -40,6 +40,16 @@ export interface GymWorldPalette {
   concreteB: string;
   matA: string;
   matB: string;
+  poolWaterA: string;
+  poolWaterB: string;
+  poolDeckA: string;
+  poolDeckB: string;
+  saunaWoodA: string;
+  saunaWoodB: string;
+  wetTileA: string;
+  wetTileB: string;
+  tileA: string;
+  tileB: string;
 
   // Equipment & prop materials
   steelLight: string;
@@ -125,6 +135,16 @@ export const GYM_WORLD_PALETTE: GymWorldPalette = {
   concreteB: '#6e7682',
   matA: '#3f7ea1',
   matB: '#377294',
+  poolWaterA: '#27a4d8',
+  poolWaterB: '#1f93c7',
+  poolDeckA: '#d4cfc2',
+  poolDeckB: '#c9c3b5',
+  saunaWoodA: '#c28046',
+  saunaWoodB: '#b3713a',
+  wetTileA: '#8fb9c4',
+  wetTileB: '#81acb8',
+  tileA: '#cfd6de',
+  tileB: '#c2cad4',
 
   steelLight: '#d8e0eb',
   steelMid: '#9ca7b8',
