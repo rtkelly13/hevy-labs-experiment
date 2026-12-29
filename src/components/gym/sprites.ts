@@ -1,11 +1,11 @@
-import type { FloorKind, GymStation } from '@/lib/gym/schema';
 import type { AvatarFrameState } from '@/lib/gym/replay';
-import type { CanvasThemePalette } from './palette';
+import type { FloorKind, GymStation } from '@/lib/gym/schema';
+import type { HabboWorldPalette } from './palette';
 
 export const TILE_W = 52;
 export const TILE_H = 26;
 export const FLOOR_DEPTH = 10;
-export const WALL_HEIGHT = 74;
+export const WALL_HEIGHT = 78;
 
 export interface ScreenPoint {
   sx: number;
@@ -62,6 +62,24 @@ function drawPoly(
   ctx.restore();
 }
 
+function drawPixelRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  fill: string,
+  stroke?: string,
+) {
+  ctx.fillStyle = fill;
+  ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+  if (stroke) {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(Math.round(x) + 0.5, Math.round(y) + 0.5, Math.round(w), Math.round(h));
+  }
+}
+
 export function drawIsoBox(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -76,7 +94,6 @@ export function drawIsoBox(
   const hd = Math.round(d / 2);
   const topY = cy - h;
 
-  // Top face
   drawPoly(
     ctx,
     [
@@ -89,7 +106,6 @@ export function drawIsoBox(
     colors.stroke,
     alpha,
   );
-  // Left face
   drawPoly(
     ctx,
     [
@@ -102,7 +118,6 @@ export function drawIsoBox(
     colors.stroke,
     alpha,
   );
-  // Right face
   drawPoly(
     ctx,
     [
@@ -123,13 +138,13 @@ export function drawRoomWalls(
   gridH: number,
   originX: number,
   originY: number,
-  p: CanvasThemePalette,
+  p: HabboWorldPalette,
 ) {
   const topCorner = isoToScreen(0, 0, originX, originY);
   const rightCorner = isoToScreen(gridW, 0, originX, originY);
   const leftCorner = isoToScreen(0, gridH, originX, originY);
 
-  // Back-left wall (along x = 0, y = 0..gridH)
+  // Back-left wall (shaded warm plaster)
   drawPoly(
     ctx,
     [
@@ -138,24 +153,36 @@ export function drawRoomWalls(
       [leftCorner.sx, leftCorner.sy],
       [leftCorner.sx, leftCorner.sy - WALL_HEIGHT],
     ],
-    p.surfaceSunken,
-    p.borderStrong,
+    p.wallLeft,
+    p.outline,
   );
 
-  // Back-left wall thickness lip
+  // Back-left wall thickness cap
   drawPoly(
     ctx,
     [
-      [topCorner.sx - 6, topCorner.sy - WALL_HEIGHT - 3],
+      [topCorner.sx - 7, topCorner.sy - WALL_HEIGHT - 4],
       [topCorner.sx, topCorner.sy - WALL_HEIGHT],
       [leftCorner.sx, leftCorner.sy - WALL_HEIGHT],
-      [leftCorner.sx - 6, leftCorner.sy - WALL_HEIGHT - 3],
+      [leftCorner.sx - 7, leftCorner.sy - WALL_HEIGHT - 4],
     ],
-    p.borderStrong,
-    p.borderStrong,
+    p.wallCap,
+    p.outline,
+  );
+  // Left cut-edge thickness
+  drawPoly(
+    ctx,
+    [
+      [leftCorner.sx - 7, leftCorner.sy - WALL_HEIGHT - 4],
+      [leftCorner.sx, leftCorner.sy - WALL_HEIGHT],
+      [leftCorner.sx, leftCorner.sy + FLOOR_DEPTH],
+      [leftCorner.sx - 7, leftCorner.sy + FLOOR_DEPTH - 4],
+    ],
+    p.slabRight,
+    p.outline,
   );
 
-  // Back-right wall (along y = 0, x = 0..gridW)
+  // Back-right wall (lit warm plaster)
   drawPoly(
     ctx,
     [
@@ -164,8 +191,8 @@ export function drawRoomWalls(
       [rightCorner.sx, rightCorner.sy],
       [topCorner.sx, topCorner.sy],
     ],
-    p.surfaceRaised,
-    p.borderStrong,
+    p.wallRight,
+    p.outline,
   );
 
   // Back-right wall top cap
@@ -173,64 +200,120 @@ export function drawRoomWalls(
     ctx,
     [
       [topCorner.sx, topCorner.sy - WALL_HEIGHT],
-      [topCorner.sx + 6, topCorner.sy - WALL_HEIGHT - 3],
-      [rightCorner.sx + 6, rightCorner.sy - WALL_HEIGHT - 3],
+      [topCorner.sx + 7, topCorner.sy - WALL_HEIGHT - 4],
+      [rightCorner.sx + 7, rightCorner.sy - WALL_HEIGHT - 4],
       [rightCorner.sx, rightCorner.sy - WALL_HEIGHT],
     ],
-    p.borderStrong,
-    p.borderStrong,
+    p.wallCap,
+    p.outline,
+  );
+  // Right cut-edge thickness
+  drawPoly(
+    ctx,
+    [
+      [rightCorner.sx, rightCorner.sy - WALL_HEIGHT],
+      [rightCorner.sx + 7, rightCorner.sy - WALL_HEIGHT - 4],
+      [rightCorner.sx + 7, rightCorner.sy + FLOOR_DEPTH - 4],
+      [rightCorner.sx, rightCorner.sy + FLOOR_DEPTH],
+    ],
+    p.slabLeft,
+    p.outline,
   );
 
-  // Habbo baseboard accent strip on both walls
+  // Warm wood baseboard trim on both walls
   drawPoly(
     ctx,
     [
-      [topCorner.sx, topCorner.sy - 8],
+      [topCorner.sx, topCorner.sy - 9],
       [topCorner.sx, topCorner.sy],
       [leftCorner.sx, leftCorner.sy],
-      [leftCorner.sx, leftCorner.sy - 8],
+      [leftCorner.sx, leftCorner.sy - 9],
     ],
-    p.borderDefault,
-    p.borderStrong,
-    0.55,
+    p.wallBaseboard,
+    p.outline,
   );
   drawPoly(
     ctx,
     [
-      [topCorner.sx, topCorner.sy - 8],
-      [rightCorner.sx, rightCorner.sy - 8],
+      [topCorner.sx, topCorner.sy - 9],
+      [rightCorner.sx, rightCorner.sy - 9],
       [rightCorner.sx, rightCorner.sy],
       [topCorner.sx, topCorner.sy],
     ],
-    p.borderDefault,
-    p.borderStrong,
-    0.45,
+    p.wallBaseboard,
+    p.outline,
   );
 
-  // Subtle retro neon sign on back-right wall
-  const midRight = isoToScreen(Math.max(1, gridW * 0.45), 0, originX, originY);
+  // Classic Habbo sunlit gym window on back-left wall
+  const winAnchor = isoToScreen(0, Math.max(1.5, gridH * 0.42), originX, originY);
+  const wx = winAnchor.sx;
+  const wy = winAnchor.sy - WALL_HEIGHT + 16;
   drawPoly(
     ctx,
     [
-      [midRight.sx - 28, midRight.sy - WALL_HEIGHT + 16],
-      [midRight.sx + 28, midRight.sy - WALL_HEIGHT + 44],
-      [midRight.sx + 28, midRight.sy - WALL_HEIGHT + 60],
-      [midRight.sx - 28, midRight.sy - WALL_HEIGHT + 32],
+      [wx + 22, wy - 11],
+      [wx - 22, wy + 11],
+      [wx - 22, wy + 39],
+      [wx + 22, wy + 17],
     ],
-    p.surfaceBase,
-    p.accentPrimary,
+    p.windowFrame,
+    p.outline,
   );
   drawPoly(
     ctx,
     [
-      [midRight.sx - 22, midRight.sy - WALL_HEIGHT + 24],
-      [midRight.sx + 22, midRight.sy - WALL_HEIGHT + 46],
-      [midRight.sx + 22, midRight.sy - WALL_HEIGHT + 50],
-      [midRight.sx - 22, midRight.sy - WALL_HEIGHT + 28],
+      [wx + 18, wy - 6],
+      [wx - 18, wy + 12],
+      [wx - 18, wy + 34],
+      [wx + 18, wy + 16],
     ],
-    p.accentPrimary,
+    p.windowSky,
+    p.outline,
+  );
+  // Diagonal glass reflection streak + window mullion
+  drawPoly(
+    ctx,
+    [
+      [wx + 10, wy - 2],
+      [wx + 2, wy + 2],
+      [wx - 8, wy + 29],
+      [wx, wy + 25],
+    ],
+    p.windowSheen,
     undefined,
-    0.85,
+    0.7,
+  );
+  ctx.strokeStyle = p.windowFrame;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(wx, wy + 3);
+  ctx.lineTo(wx, wy + 25);
+  ctx.stroke();
+
+  // Retro framed gym poster + pixel banner on back-right wall
+  const posterAnchor = isoToScreen(Math.max(1.8, gridW * 0.44), 0, originX, originY);
+  const px = posterAnchor.sx;
+  const py = posterAnchor.sy - WALL_HEIGHT + 18;
+  drawPoly(
+    ctx,
+    [
+      [px - 26, py - 13],
+      [px + 26, py + 13],
+      [px + 26, py + 37],
+      [px - 26, py + 11],
+    ],
+    p.posterBg,
+    p.outline,
+  );
+  drawPoly(
+    ctx,
+    [
+      [px - 20, py - 5],
+      [px + 20, py + 15],
+      [px + 20, py + 23],
+      [px - 20, py + 3],
+    ],
+    p.posterAccent,
   );
 }
 
@@ -241,7 +324,7 @@ export function drawFloorTile(
   kind: FloorKind,
   originX: number,
   originY: number,
-  p: CanvasThemePalette,
+  p: HabboWorldPalette,
   options: {
     showLeftSlab: boolean;
     showRightSlab: boolean;
@@ -258,32 +341,30 @@ export function drawFloorTile(
   const hh = TILE_H / 2;
   const checker = (gx + gy) % 2 === 0;
 
-  let fill = checker ? p.surfaceRaised : p.surfaceBase;
-  let accentOverlay: string | null = null;
-  let accentAlpha = 0;
+  let fill = checker ? p.rubberA : p.rubberB;
+  let edge = p.outlineSoft;
 
   switch (kind) {
     case 'turf':
-      fill = p.surfaceRaised;
-      accentOverlay = p.paletteGreen;
-      accentAlpha = checker ? 0.24 : 0.16;
+      fill = checker ? p.turfA : p.turfB;
+      edge = p.leafDark;
       break;
     case 'wood':
-      fill = p.surfaceRaised;
-      accentOverlay = p.paletteOrange;
-      accentAlpha = checker ? 0.22 : 0.15;
+      fill = checker ? p.woodA : p.woodB;
+      edge = p.woodGrain;
       break;
     case 'mat':
-      fill = p.surfaceRaised;
-      accentOverlay = p.paletteCyan;
-      accentAlpha = checker ? 0.22 : 0.14;
+      fill = checker ? p.matA : p.matB;
+      edge = p.outlineSoft;
       break;
     case 'concrete':
-      fill = checker ? p.surfaceSunken : p.surfaceBase;
+      fill = checker ? p.concreteA : p.concreteB;
+      edge = p.slabLeft;
       break;
     case 'rubber':
     default:
-      fill = checker ? p.surfaceRaised : p.surfaceBase;
+      fill = checker ? p.rubberA : p.rubberB;
+      edge = p.outlineSoft;
       break;
   }
 
@@ -294,25 +375,37 @@ export function drawFloorTile(
     [sx - hw, sy + hh],
   ];
 
-  drawPoly(ctx, diamond, fill, p.borderSubtle);
-  if (accentOverlay) {
-    drawPoly(ctx, diamond, accentOverlay, p.borderSubtle, accentAlpha);
-  }
+  drawPoly(ctx, diamond, fill, edge);
 
-  // Turf yard stripes for crisp pixel-art texture
-  if (kind === 'turf' && gx % 2 === 0) {
+  // Subtle pixel textures per floor material
+  if (kind === 'rubber') {
+    ctx.fillStyle = p.rubberSpeck;
+    ctx.fillRect(sx - 6, sy + 11, 2, 1);
+    ctx.fillRect(sx + 5, sy + 14, 2, 1);
+    if (checker) ctx.fillRect(sx - 1, sy + 17, 2, 1);
+  } else if (kind === 'turf' && gx % 2 === 0) {
     ctx.save();
-    ctx.strokeStyle = p.textPrimary;
-    ctx.globalAlpha = 0.22;
+    ctx.strokeStyle = p.turfLine;
+    ctx.globalAlpha = 0.55;
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(sx - hw * 0.5, sy + hh * 0.5);
-    ctx.lineTo(sx + hw * 0.5, sy + hh * 1.5);
+    ctx.moveTo(sx - hw * 0.45, sy + hh * 0.55);
+    ctx.lineTo(sx + hw * 0.45, sy + hh * 1.45);
+    ctx.stroke();
+    ctx.restore();
+  } else if (kind === 'wood') {
+    ctx.save();
+    ctx.strokeStyle = p.woodGrain;
+    ctx.globalAlpha = 0.35;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(sx - hw * 0.5, sy + hh * 1.5);
+    ctx.lineTo(sx + hw * 0.5, sy + hh * 0.5);
     ctx.stroke();
     ctx.restore();
   }
 
-  // Habbo floating floor slab edges on front boundaries
+  // Habbo floating floor thickness slabs
   if (options.showLeftSlab) {
     drawPoly(
       ctx,
@@ -322,8 +415,8 @@ export function drawFloorTile(
         [sx, sy + TILE_H + FLOOR_DEPTH],
         [sx - hw, sy + hh + FLOOR_DEPTH],
       ],
-      p.surfaceSunken,
-      p.borderStrong,
+      p.slabLeft,
+      p.outline,
     );
   }
   if (options.showRightSlab) {
@@ -335,45 +428,22 @@ export function drawFloorTile(
         [sx, sy + TILE_H + FLOOR_DEPTH],
         [sx + hw, sy + hh + FLOOR_DEPTH],
       ],
-      p.borderDefault,
-      p.borderStrong,
+      p.slabRight,
+      p.outline,
     );
   }
 
-  // Heatmap overlay glow
+  // Thermal heatmap tile wash
   if (options.heatIntensity > 0.02) {
     const pulseBoost = options.pulsePhase > 0 ? 0.12 * Math.sin(options.pulsePhase) : 0;
-    const alpha = Math.min(0.75, 0.16 + options.heatIntensity * 0.48 + pulseBoost);
+    const alpha = Math.min(0.76, 0.2 + options.heatIntensity * 0.48 + pulseBoost);
     drawPoly(ctx, diamond, options.heatColor, options.heatColor, alpha);
   }
 
-  // Hover or selection cursor
+  // Hover or selection highlight
   if (options.isHovered || options.isSelected) {
-    drawPoly(
-      ctx,
-      diamond,
-      options.isSelected ? p.accentPrimary : p.accentSecondary,
-      options.isSelected ? p.accentPrimary : p.accentSecondary,
-      options.isSelected ? 0.28 : 0.18,
-    );
-  }
-}
-
-function drawPixelRect(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  fill: string,
-  stroke?: string,
-) {
-  ctx.fillStyle = fill;
-  ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
-  if (stroke) {
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = 1;
-    ctx.strokeRect(Math.round(x) + 0.5, Math.round(y) + 0.5, Math.round(w), Math.round(h));
+    const color = options.isSelected ? p.cursorSelect : p.cursorHover;
+    drawPoly(ctx, diamond, color, color, options.isSelected ? 0.32 : 0.22);
   }
 }
 
@@ -382,7 +452,7 @@ export function drawStationSprite(
   station: GymStation,
   originX: number,
   originY: number,
-  p: CanvasThemePalette,
+  p: HabboWorldPalette,
   options: {
     ghost?: boolean;
     selected?: boolean;
@@ -401,12 +471,23 @@ export function drawStationSprite(
   ctx.save();
   ctx.globalAlpha = alpha;
 
-  // Pulsing radar ring for recently-updated / live stations
+  // Soft ground contact shadow for depth
+  if (!options.ghost && station.kind !== 'ab_mat' && station.kind !== 'deadlift_platform') {
+    ctx.save();
+    ctx.fillStyle = p.shadow;
+    ctx.globalAlpha = 0.28;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + 4, 16, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Pulsing live ring when recency / live mode is active
   if (options.isLivePulse && options.heatIntensity > 0.15 && !options.ghost) {
     const ring = (options.pulsePhase % (Math.PI * 2)) / (Math.PI * 2);
     ctx.save();
     ctx.strokeStyle = options.heatColor;
-    ctx.globalAlpha = (1 - ring) * 0.75;
+    ctx.globalAlpha = (1 - ring) * 0.85;
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.ellipse(cx, cy + 2, 10 + ring * 18, 5 + ring * 9, 0, 0, Math.PI * 2);
@@ -416,74 +497,68 @@ export function drawStationSprite(
 
   switch (station.kind) {
     case 'power_rack': {
-      // Base frame
-      drawIsoBox(ctx, cx, cy + 2, 34, 17, 3, {
-        top: p.surfaceRaised,
-        left: p.borderDefault,
-        right: p.surfaceSunken,
-        stroke: p.borderStrong,
+      drawIsoBox(ctx, cx, cy + 3, 34, 17, 3, {
+        top: p.ironTop,
+        left: p.ironLeft,
+        right: p.ironRight,
+        stroke: p.outline,
       }, alpha);
-      // 4 upright steel columns
       const posts: ReadonlyArray<[number, number]> = [
-        [cx - 13, cy - 3],
-        [cx + 10, cy - 3],
-        [cx - 3, cy - 8],
-        [cx + 1, cy + 4],
+        [cx - 13, cy - 2],
+        [cx + 10, cy - 2],
+        [cx - 3, cy - 7],
+        [cx + 1, cy + 5],
       ];
       for (const [px, py] of posts) {
-        drawPixelRect(ctx, px, py - 30, 3, 30, p.textSecondary, p.borderStrong);
+        drawPixelRect(ctx, px, py - 31, 3, 31, p.ironTop, p.outline);
+        drawPixelRect(ctx, px, py - 30, 1, 29, p.steelMid);
       }
-      // Top crossbar
-      drawIsoBox(ctx, cx, cy - 28, 28, 14, 3, {
-        top: p.accentPrimary,
-        left: p.borderStrong,
-        right: p.borderDefault,
-        stroke: p.borderStrong,
+      drawIsoBox(ctx, cx, cy - 29, 28, 14, 3, {
+        top: p.steelLight,
+        left: p.ironTop,
+        right: p.ironRight,
+        stroke: p.outline,
       }, alpha);
-      // Loaded barbell on J-cups
-      ctx.strokeStyle = p.textPrimary;
+      // Chrome barbell + red 25kg IWF plates
+      ctx.strokeStyle = p.steelLight;
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(cx - 18 * flip, cy - 16);
       ctx.lineTo(cx + 18 * flip, cy - 8);
       ctx.stroke();
-      drawPixelRect(ctx, cx - 18 * flip - 2, cy - 21, 5, 10, p.paletteRed, p.borderStrong);
-      drawPixelRect(ctx, cx + 15 * flip - 2, cy - 13, 5, 10, p.paletteRed, p.borderStrong);
+      drawPixelRect(ctx, cx - 19 * flip - 1, cy - 21, 5, 11, p.plateRed, p.outline);
+      drawPixelRect(ctx, cx + 14 * flip - 1, cy - 13, 5, 11, p.plateRed, p.outline);
       break;
     }
 
     case 'bench_press': {
-      // Flat bench pad
       drawIsoBox(ctx, cx, cy + 2, 28, 12, 7, {
-        top: p.accentSecondary,
-        left: p.borderDefault,
-        right: p.surfaceSunken,
-        stroke: p.borderStrong,
+        top: p.leatherTop,
+        left: p.leatherSide,
+        right: p.ironRight,
+        stroke: p.outline,
       }, alpha);
-      // Uprights
-      drawPixelRect(ctx, cx - 10 * flip, cy - 22, 3, 22, p.textSecondary, p.borderStrong);
-      drawPixelRect(ctx, cx - 2 * flip, cy - 18, 3, 20, p.textSecondary, p.borderStrong);
-      // Barbell across uprights
-      ctx.strokeStyle = p.textPrimary;
+      drawPixelRect(ctx, cx - 10 * flip, cy - 22, 3, 22, p.steelMid, p.outline);
+      drawPixelRect(ctx, cx - 2 * flip, cy - 18, 3, 20, p.steelMid, p.outline);
+      ctx.strokeStyle = p.steelLight;
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(cx - 16 * flip, cy - 21);
       ctx.lineTo(cx + 8 * flip, cy - 12);
       ctx.stroke();
-      drawPixelRect(ctx, cx - 17 * flip, cy - 25, 4, 9, p.paletteBlue, p.borderStrong);
-      drawPixelRect(ctx, cx + 6 * flip, cy - 16, 4, 9, p.paletteBlue, p.borderStrong);
+      // Blue 20kg Olympic plates
+      drawPixelRect(ctx, cx - 17 * flip, cy - 25, 4, 10, p.plateBlue, p.outline);
+      drawPixelRect(ctx, cx + 6 * flip, cy - 16, 4, 10, p.plateBlue, p.outline);
       break;
     }
 
     case 'incline_bench': {
-      // Lower seat
       drawIsoBox(ctx, cx + 4 * flip, cy + 3, 16, 10, 6, {
-        top: p.accentTertiary,
-        left: p.borderDefault,
-        right: p.surfaceSunken,
-        stroke: p.borderStrong,
+        top: p.leatherTop,
+        left: p.leatherSide,
+        right: p.ironRight,
+        stroke: p.outline,
       }, alpha);
-      // Angled backrest
       drawPoly(
         ctx,
         [
@@ -492,82 +567,81 @@ export function drawStationSprite(
           [cx + 6 * flip, cy - 4],
           [cx - 2 * flip, cy],
         ],
-        p.accentTertiary,
-        p.borderStrong,
+        p.leatherTop,
+        p.outline,
         alpha,
       );
-      // Pair of floor dumbbells beside bench
-      drawPixelRect(ctx, cx - 14, cy + 2, 7, 4, p.textPrimary, p.borderStrong);
-      drawPixelRect(ctx, cx + 8, cy + 4, 7, 4, p.textPrimary, p.borderStrong);
+      drawPixelRect(ctx, cx - 14, cy + 2, 7, 4, p.ironTop, p.outline);
+      drawPixelRect(ctx, cx + 8, cy + 4, 7, 4, p.ironTop, p.outline);
       break;
     }
 
     case 'deadlift_platform': {
-      // Hardwood lifting platform slab
-      drawIsoBox(ctx, cx, cy + 3, 42, 21, 3, {
-        top: p.paletteOrange,
-        left: p.borderStrong,
-        right: p.borderDefault,
-        stroke: p.borderStrong,
-      }, alpha * 0.85);
-      // Floor barbell + large bumper plates
-      ctx.strokeStyle = p.textPrimary;
+      // Maple center + dark rubber outer strips
+      drawIsoBox(ctx, cx, cy + 3, 44, 22, 3, {
+        top: p.rubberA,
+        left: p.ironLeft,
+        right: p.ironRight,
+        stroke: p.outline,
+      }, alpha);
+      drawIsoBox(ctx, cx, cy + 2, 24, 18, 3, {
+        top: p.woodA,
+        left: p.woodGrain,
+        right: p.woodB,
+        stroke: p.outline,
+      }, alpha);
+      ctx.strokeStyle = p.steelLight;
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(cx - 15 * flip, cy - 4);
-      ctx.lineTo(cx + 15 * flip, cy + 4);
+      ctx.moveTo(cx - 16 * flip, cy - 4);
+      ctx.lineTo(cx + 16 * flip, cy + 4);
       ctx.stroke();
-      drawPixelRect(ctx, cx - 17 * flip, cy - 10, 5, 11, p.paletteYellow, p.borderStrong);
-      drawPixelRect(ctx, cx + 12 * flip, cy - 2, 5, 11, p.paletteYellow, p.borderStrong);
+      // Yellow 15kg + Red 25kg plates
+      drawPixelRect(ctx, cx - 18 * flip, cy - 10, 5, 11, p.plateYellow, p.outline);
+      drawPixelRect(ctx, cx + 13 * flip, cy - 2, 5, 11, p.plateYellow, p.outline);
       break;
     }
 
     case 'cable_tower': {
-      // Twin weight stack columns
       drawIsoBox(ctx, cx - 8 * flip, cy, 12, 8, 34, {
-        top: p.surfaceRaised,
-        left: p.borderDefault,
-        right: p.surfaceSunken,
-        stroke: p.borderStrong,
+        top: p.steelLight,
+        left: p.ironTop,
+        right: p.ironRight,
+        stroke: p.outline,
       }, alpha);
       drawIsoBox(ctx, cx + 8 * flip, cy + 4, 12, 8, 34, {
-        top: p.surfaceRaised,
-        left: p.borderDefault,
-        right: p.surfaceSunken,
-        stroke: p.borderStrong,
+        top: p.steelLight,
+        left: p.ironTop,
+        right: p.ironRight,
+        stroke: p.outline,
       }, alpha);
-      // Weight stack bricks
       for (let i = 0; i < 4; i++) {
-        drawPixelRect(ctx, cx - 10 * flip, cy - 6 - i * 4, 5, 2, p.accentPrimary);
-        drawPixelRect(ctx, cx + 6 * flip, cy - 2 - i * 4, 5, 2, p.accentPrimary);
+        drawPixelRect(ctx, cx - 10 * flip, cy - 6 - i * 4, 5, 2, p.plateYellow);
+        drawPixelRect(ctx, cx + 6 * flip, cy - 2 - i * 4, 5, 2, p.plateYellow);
       }
-      // Top beam
       drawIsoBox(ctx, cx, cy - 30, 28, 8, 4, {
-        top: p.accentPrimary,
-        left: p.borderStrong,
-        right: p.borderDefault,
-        stroke: p.borderStrong,
+        top: p.steelLight,
+        left: p.steelMid,
+        right: p.steelDark,
+        stroke: p.outline,
       }, alpha);
       break;
     }
 
     case 'lat_pulldown': {
-      // Tall weight column
       drawIsoBox(ctx, cx - 7 * flip, cy - 2, 14, 10, 32, {
-        top: p.surfaceRaised,
-        left: p.borderDefault,
-        right: p.surfaceSunken,
-        stroke: p.borderStrong,
+        top: p.steelLight,
+        left: p.ironTop,
+        right: p.ironRight,
+        stroke: p.outline,
       }, alpha);
-      // Seat
       drawIsoBox(ctx, cx + 7 * flip, cy + 4, 12, 8, 8, {
-        top: p.accentSecondary,
-        left: p.borderDefault,
-        right: p.surfaceSunken,
-        stroke: p.borderStrong,
+        top: p.leatherTop,
+        left: p.leatherSide,
+        right: p.ironRight,
+        stroke: p.outline,
       }, alpha);
-      // Pulldown bar overhead
-      ctx.strokeStyle = p.accentPrimary;
+      ctx.strokeStyle = p.steelLight;
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(cx - 4 * flip, cy - 31);
@@ -579,111 +653,107 @@ export function drawStationSprite(
     }
 
     case 'dumbbell_rack': {
-      // Two-tier rack body
       drawIsoBox(ctx, cx, cy + 2, 34, 12, 12, {
-        top: p.surfaceRaised,
-        left: p.borderDefault,
-        right: p.surfaceSunken,
-        stroke: p.borderStrong,
+        top: p.ironTop,
+        left: p.ironLeft,
+        right: p.ironRight,
+        stroke: p.outline,
       }, alpha);
-      // Row of pixel dumbbells
       for (let i = -2; i <= 2; i++) {
         const dx = cx + i * 5;
         const dy = cy - 11 + i * 2 * flip;
-        drawPixelRect(ctx, dx - 2, dy, 4, 4, p.textPrimary, p.borderStrong);
+        drawPixelRect(ctx, dx - 2, dy, 4, 4, p.steelLight, p.outline);
       }
       break;
     }
 
     case 'kettlebell_zone': {
-      // Rubber sub-mat
       drawIsoBox(ctx, cx, cy + 3, 30, 15, 2, {
-        top: p.surfaceSunken,
-        left: p.borderStrong,
-        right: p.borderDefault,
-        stroke: p.borderStrong,
+        top: p.rubberB,
+        left: p.ironLeft,
+        right: p.ironRight,
+        stroke: p.outline,
       }, alpha);
-      // Trio of competition kettlebells (12kg, 16kg, 24kg)
       const bells: ReadonlyArray<[number, number, string, number]> = [
-        [cx - 8, cy - 4, p.paletteCyan, 6],
-        [cx + 1, cy - 7, p.paletteYellow, 7],
-        [cx + 9, cy - 2, p.paletteGreen, 8],
+        [cx - 8, cy - 4, p.kbBlue, 6],
+        [cx + 1, cy - 7, p.kbYellow, 7],
+        [cx + 9, cy - 2, p.kbGreen, 8],
       ];
       for (const [bx, by, color, size] of bells) {
-        drawPixelRect(ctx, bx - size / 2, by - size, size, size, color, p.borderStrong);
-        ctx.strokeStyle = p.textPrimary;
+        drawPixelRect(ctx, bx - size / 2, by - size, size, size, color, p.outline);
+        // Glossy pixel highlight
+        drawPixelRect(ctx, bx - size / 2 + 1, by - size + 1, 2, 2, p.waterWhite);
+        ctx.strokeStyle = p.steelLight;
         ctx.lineWidth = 1.5;
-        ctx.strokeRect(Math.round(bx - size / 2 + 1) + 0.5, Math.round(by - size - 3) + 0.5, size - 2, 3);
+        ctx.strokeRect(
+          Math.round(bx - size / 2 + 1) + 0.5,
+          Math.round(by - size - 3) + 0.5,
+          size - 2,
+          3,
+        );
       }
       break;
     }
 
     case 'pullup_rig': {
-      // Left & right rig legs
-      drawPixelRect(ctx, cx - 12, cy - 32, 3, 32, p.accentPrimary, p.borderStrong);
-      drawPixelRect(ctx, cx + 10, cy - 26, 3, 32, p.accentPrimary, p.borderStrong);
-      // High pull-up bar
-      ctx.strokeStyle = p.textPrimary;
+      drawPixelRect(ctx, cx - 12, cy - 33, 3, 33, p.ironTop, p.outline);
+      drawPixelRect(ctx, cx + 10, cy - 27, 3, 33, p.ironTop, p.outline);
+      ctx.strokeStyle = p.steelLight;
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.moveTo(cx - 12, cy - 30);
-      ctx.lineTo(cx + 12, cy - 24);
+      ctx.moveTo(cx - 12, cy - 31);
+      ctx.lineTo(cx + 12, cy - 25);
       ctx.stroke();
-      // Hanging rings
-      ctx.strokeStyle = p.paletteYellow;
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(cx - 5, cy - 22, 4, 4);
-      ctx.strokeRect(cx + 3, cy - 20, 4, 4);
+      // Wooden gymnastic rings
+      ctx.strokeStyle = p.woodA;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(cx - 5, cy - 23, 4, 4);
+      ctx.strokeRect(cx + 3, cy - 21, 4, 4);
       break;
     }
 
     case 'leg_press': {
-      // Main sled base
       drawIsoBox(ctx, cx, cy + 2, 30, 16, 10, {
-        top: p.surfaceRaised,
-        left: p.borderDefault,
-        right: p.surfaceSunken,
-        stroke: p.borderStrong,
+        top: p.steelMid,
+        left: p.ironLeft,
+        right: p.ironRight,
+        stroke: p.outline,
       }, alpha);
-      // Angled footplate + plates
       drawIsoBox(ctx, cx - 6 * flip, cy - 10, 14, 10, 14, {
-        top: p.accentSecondary,
-        left: p.paletteRed,
-        right: p.borderStrong,
-        stroke: p.borderStrong,
+        top: p.leatherTop,
+        left: p.plateGreen,
+        right: p.ironRight,
+        stroke: p.outline,
       }, alpha);
       break;
     }
 
     case 'treadmill': {
-      // Running deck
       drawIsoBox(ctx, cx, cy + 3, 32, 15, 4, {
-        top: p.surfaceSunken,
-        left: p.borderDefault,
-        right: p.borderStrong,
-        stroke: p.borderStrong,
+        top: p.ironLeft,
+        left: p.ironRight,
+        right: p.outline,
+        stroke: p.outline,
       }, alpha);
-      // Console upright + glowing display
-      drawPixelRect(ctx, cx - 10 * flip, cy - 22, 4, 22, p.textSecondary, p.borderStrong);
+      drawPixelRect(ctx, cx - 10 * flip, cy - 22, 4, 22, p.steelMid, p.outline);
       drawIsoBox(ctx, cx - 8 * flip, cy - 19, 14, 8, 7, {
-        top: p.intentInfo,
-        left: p.borderStrong,
-        right: p.borderDefault,
-        stroke: p.borderStrong,
+        top: p.screenGlow,
+        left: p.ironTop,
+        right: p.ironRight,
+        stroke: p.outline,
       }, alpha);
       break;
     }
 
     case 'ab_mat': {
       drawIsoBox(ctx, cx, cy + 3, 30, 14, 2, {
-        top: p.paletteTeal,
-        left: p.borderStrong,
-        right: p.borderDefault,
-        stroke: p.borderStrong,
+        top: p.matA,
+        left: p.matB,
+        right: p.outlineSoft,
+        stroke: p.outline,
       }, alpha);
-      // Pixel ab wheel resting on mat
-      drawPixelRect(ctx, cx - 2, cy - 4, 4, 6, p.accentPrimary, p.borderStrong);
-      ctx.strokeStyle = p.textPrimary;
+      drawPixelRect(ctx, cx - 2, cy - 4, 4, 6, p.plateRed, p.outline);
+      ctx.strokeStyle = p.steelLight;
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.moveTo(cx - 6, cy - 1);
@@ -694,68 +764,79 @@ export function drawStationSprite(
 
     case 'front_desk': {
       drawIsoBox(ctx, cx, cy + 2, 34, 16, 16, {
-        top: p.surfaceRaised,
-        left: p.accentPrimary,
-        right: p.borderDefault,
-        stroke: p.borderStrong,
+        top: p.deskWoodTop,
+        left: p.deskWoodLeft,
+        right: p.deskWoodRight,
+        stroke: p.outline,
       }, alpha);
-      // Retro monitor on desk
-      drawPixelRect(ctx, cx - 4, cy - 24, 9, 7, p.intentInfo, p.borderStrong);
+      drawPixelRect(ctx, cx - 4, cy - 24, 9, 7, p.screenGlow, p.outline);
       break;
     }
 
     case 'water_cooler': {
       drawIsoBox(ctx, cx, cy + 2, 14, 10, 16, {
-        top: p.surfaceRaised,
-        left: p.borderDefault,
-        right: p.surfaceSunken,
-        stroke: p.borderStrong,
+        top: p.waterWhite,
+        left: p.steelLight,
+        right: p.steelMid,
+        stroke: p.outline,
       }, alpha);
-      // Blue water jug on top
       drawIsoBox(ctx, cx, cy - 14, 10, 8, 10, {
-        top: p.paletteCyan,
-        left: p.intentInfo,
-        right: p.paletteBlue,
-        stroke: p.borderStrong,
+        top: p.waterJugTop,
+        left: p.waterJugSide,
+        right: p.kbBlue,
+        stroke: p.outline,
       }, alpha);
       break;
     }
 
     case 'potted_plant': {
       drawIsoBox(ctx, cx, cy + 2, 12, 8, 9, {
-        top: p.paletteOrange,
-        left: p.paletteRed,
-        right: p.borderStrong,
-        stroke: p.borderStrong,
+        top: p.potTop,
+        left: p.potSide,
+        right: p.deskWoodRight,
+        stroke: p.outline,
       }, alpha);
-      // Pixel foliage blocks
-      drawPixelRect(ctx, cx - 7, cy - 18, 6, 8, p.paletteGreen, p.borderStrong);
-      drawPixelRect(ctx, cx + 1, cy - 20, 6, 10, p.intentSuccess, p.borderStrong);
-      drawPixelRect(ctx, cx - 3, cy - 24, 7, 8, p.paletteGreen, p.borderStrong);
+      drawPixelRect(ctx, cx - 7, cy - 18, 6, 8, p.leafMid, p.outline);
+      drawPixelRect(ctx, cx + 1, cy - 20, 6, 10, p.leafBright, p.outline);
+      drawPixelRect(ctx, cx - 3, cy - 25, 7, 8, p.leafMid, p.outline);
+      drawPixelRect(ctx, cx - 2, cy - 24, 3, 3, p.leafBright);
       break;
     }
 
     case 'mirror_wall': {
       drawIsoBox(ctx, cx, cy + 2, 24, 5, 32, {
-        top: p.borderStrong,
-        left: p.paletteCyan,
-        right: p.surfaceRaised,
-        stroke: p.borderStrong,
-      }, alpha * 0.9);
+        top: p.deskWoodLeft,
+        left: p.mirrorGlass,
+        right: p.steelMid,
+        stroke: p.outline,
+      }, alpha);
+      // Specular mirror diagonal flash
+      drawPoly(
+        ctx,
+        [
+          [cx - 8, cy - 24],
+          [cx - 2, cy - 21],
+          [cx - 7, cy - 5],
+          [cx - 11, cy - 8],
+        ],
+        p.mirrorSheen,
+        undefined,
+        0.75 * alpha,
+      );
       break;
     }
   }
 
-  // Selection frame pill above selected station
+  // Crisp classic Habbo station label pill on selection
   if (options.selected && !options.ghost) {
     const label = station.label ?? station.kind.replace(/_/g, ' ').toUpperCase();
     ctx.font = 'bold 10px monospace';
     const textW = Math.ceil(ctx.measureText(label).width);
     const boxW = textW + 10;
     const bx = Math.round(cx - boxW / 2);
-    const by = Math.round(cy - 48);
-    drawPixelRect(ctx, bx, by, boxW, 16, p.accentPrimary, p.borderStrong);
-    ctx.fillStyle = p.textInverse;
+    const by = Math.round(cy - 50);
+    drawPixelRect(ctx, bx, by, boxW, 16, p.bubbleBg, p.outline);
+    ctx.fillStyle = p.bubbleText;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(label, cx, by + 8);
@@ -769,7 +850,7 @@ export function drawPixelAvatar(
   avatar: AvatarFrameState,
   originX: number,
   originY: number,
-  p: CanvasThemePalette,
+  p: HabboWorldPalette,
   animTimeMs: number,
 ) {
   const { sx, sy } = isoToScreen(avatar.x, avatar.y, originX, originY);
@@ -777,12 +858,15 @@ export function drawPixelAvatar(
   const cy = sy + TILE_H / 2;
 
   const stride = avatar.mode === 'walk' ? Math.sin(animTimeMs / 95) * 2.5 : 0;
-  const bob = avatar.mode === 'train' ? Math.abs(Math.sin(animTimeMs / 180)) * 3 : Math.abs(stride) * 0.4;
+  const bob =
+    avatar.mode === 'train'
+      ? Math.abs(Math.sin(animTimeMs / 180)) * 3
+      : Math.abs(stride) * 0.4;
 
   ctx.save();
   // Ground shadow
-  ctx.fillStyle = p.borderStrong;
-  ctx.globalAlpha = 0.4;
+  ctx.fillStyle = p.shadow;
+  ctx.globalAlpha = 0.38;
   ctx.beginPath();
   ctx.ellipse(cx, cy + 4, 8, 4, 0, 0, Math.PI * 2);
   ctx.fill();
@@ -790,37 +874,41 @@ export function drawPixelAvatar(
 
   const yOffset = Math.round(bob);
 
-  // Legs
-  drawPixelRect(ctx, cx - 4, cy - 6 - Math.round(stride), 3, 8, p.borderStrong);
-  drawPixelRect(ctx, cx + 1, cy - 6 + Math.round(stride), 3, 8, p.borderStrong);
+  // Legs + white trainers
+  drawPixelRect(ctx, cx - 4, cy - 6 - Math.round(stride), 3, 6, p.shorts, p.outline);
+  drawPixelRect(ctx, cx - 4, cy - Math.round(stride), 3, 2, p.shoe, p.outline);
+  drawPixelRect(ctx, cx + 1, cy - 6 + Math.round(stride), 3, 6, p.shorts, p.outline);
+  drawPixelRect(ctx, cx + 1, cy + Math.round(stride), 3, 2, p.shoe, p.outline);
 
-  // Torso (gym singlet in accentSecondary)
-  drawPixelRect(ctx, cx - 5, cy - 17 - yOffset, 10, 11, p.accentSecondary, p.borderStrong);
+  // Torso (blue athletic tank + skin shoulders)
+  drawPixelRect(ctx, cx - 5, cy - 17 - yOffset, 10, 11, p.shirt, p.outline);
+  drawPixelRect(ctx, cx - 6, cy - 15 - yOffset, 2, 6, p.skin, p.outline);
+  drawPixelRect(ctx, cx + 4, cy - 15 - yOffset, 2, 6, p.skin, p.outline);
 
-  // Head
-  drawPixelRect(ctx, cx - 5, cy - 27 - yOffset, 10, 10, p.paletteYellow, p.borderStrong);
-  // Headband
-  drawPixelRect(ctx, cx - 5, cy - 25 - yOffset, 10, 3, p.accentPrimary);
+  // Head + hair + sweatband
+  drawPixelRect(ctx, cx - 5, cy - 27 - yOffset, 10, 10, p.skin, p.outline);
+  drawPixelRect(ctx, cx - 5, cy - 29 - yOffset, 10, 3, p.hair, p.outline);
+  drawPixelRect(ctx, cx - 5, cy - 26 - yOffset, 10, 2, p.headband);
 
-  // Eyes (facing direction)
+  // Eyes
   const eyeShift = avatar.facingLeft ? -2 : 1;
-  drawPixelRect(ctx, cx - 2 + eyeShift, cy - 21 - yOffset, 2, 2, p.borderStrong);
-  drawPixelRect(ctx, cx + 2 + eyeShift, cy - 21 - yOffset, 2, 2, p.borderStrong);
+  drawPixelRect(ctx, cx - 2 + eyeShift, cy - 22 - yOffset, 2, 2, p.outline);
+  drawPixelRect(ctx, cx + 2 + eyeShift, cy - 22 - yOffset, 2, 2, p.outline);
 
-  // Animated barbell overhead when training
+  // Overhead barbell bounce when training
   if (avatar.mode === 'train') {
-    const liftY = cy - 32 - Math.round(Math.abs(Math.sin(animTimeMs / 210)) * 6);
-    ctx.strokeStyle = p.textPrimary;
+    const liftY = cy - 33 - Math.round(Math.abs(Math.sin(animTimeMs / 210)) * 6);
+    ctx.strokeStyle = p.steelLight;
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(cx - 12, liftY);
     ctx.lineTo(cx + 12, liftY);
     ctx.stroke();
-    drawPixelRect(ctx, cx - 14, liftY - 3, 3, 6, p.accentPrimary, p.borderStrong);
-    drawPixelRect(ctx, cx + 11, liftY - 3, 3, 6, p.accentPrimary, p.borderStrong);
+    drawPixelRect(ctx, cx - 14, liftY - 3, 3, 6, p.plateRed, p.outline);
+    drawPixelRect(ctx, cx + 11, liftY - 3, 3, 6, p.plateRed, p.outline);
   }
 
-  // Habbo-style pixel speech bubble
+  // Classic Habbo white speech bubble
   if (avatar.speechBubble) {
     const text =
       avatar.speechBubble.length > 34
@@ -830,11 +918,10 @@ export function drawPixelAvatar(
     const textW = Math.ceil(ctx.measureText(text).width);
     const boxW = textW + 12;
     const bx = Math.round(cx - boxW / 2);
-    const by = Math.round(cy - 56 - yOffset);
-    drawPixelRect(ctx, bx, by, boxW, 18, p.surfaceBase, p.borderStrong);
-    // Speech pointer triangle
-    drawPixelRect(ctx, cx - 2, by + 18, 4, 3, p.borderStrong);
-    ctx.fillStyle = p.textPrimary;
+    const by = Math.round(cy - 58 - yOffset);
+    drawPixelRect(ctx, bx, by, boxW, 18, p.bubbleBg, p.outline);
+    drawPixelRect(ctx, cx - 2, by + 18, 4, 3, p.outline);
+    ctx.fillStyle = p.bubbleText;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(text, cx, by + 9);

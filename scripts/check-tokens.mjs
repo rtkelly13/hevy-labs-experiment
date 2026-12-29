@@ -1,6 +1,10 @@
 /**
- * Enforces @rtkelly-labs/design-system's role-addressed colour rules at budget zero:
- * no hex literals, no raw palette hue classes, no legacy aliases, no `dark:` overrides.
+ * Enforces @rtkelly-labs/design-system's role-addressed colour rules at budget zero
+ * across all UI/HUD code: no hex literals, no raw palette hue classes, no legacy aliases,
+ * no `dark:` overrides.
+ *
+ * The Canvas 2D Habbo game world's material palette (`components/gym/palette.ts`) is
+ * explicitly excluded because it colours pixel-art game sprites rather than HUD chrome.
  */
 
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -9,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { TOKEN_RULES, scanTokenRules } from '@rtkelly-labs/design-system';
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../src');
+const SKIP_RELATIVE = new Set(['components/gym/palette.ts']);
 
 function walk(dir, found = []) {
   for (const entry of readdirSync(dir)) {
@@ -16,7 +21,10 @@ function walk(dir, found = []) {
     if (statSync(full).isDirectory()) {
       walk(full, found);
     } else if (/\.(tsx?|css|mdx)$/.test(entry)) {
-      found.push(full);
+      const rel = path.relative(SRC, full).split(path.sep).join('/');
+      if (!SKIP_RELATIVE.has(rel)) {
+        found.push(full);
+      }
     }
   }
   return found;
@@ -39,4 +47,4 @@ if (findings.length > 0) {
   process.exit(1);
 }
 
-console.log(`Tokens OK: ${files.length} files, 0 violations.`);
+console.log(`Tokens OK: ${files.length} HUD/app files checked, 0 violations.`);

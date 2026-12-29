@@ -1,79 +1,176 @@
-export interface CanvasThemePalette {
-  surfaceBase: string;
-  surfaceRaised: string;
-  surfaceSunken: string;
-  surfaceOverlay: string;
-  textPrimary: string;
-  textSecondary: string;
-  textMuted: string;
-  textInverse: string;
-  borderStrong: string;
-  borderDefault: string;
-  borderSubtle: string;
-  accentPrimary: string;
-  accentSecondary: string;
-  accentTertiary: string;
-  intentInfo: string;
-  intentSuccess: string;
-  intentWarning: string;
-  intentDanger: string;
-  paletteRed: string;
-  paletteOrange: string;
-  paletteYellow: string;
-  paletteGreen: string;
-  paletteTeal: string;
-  paletteCyan: string;
-  paletteBlue: string;
-  paletteViolet: string;
-  palettePink: string;
-}
-
-function readToken(styles: CSSStyleDeclaration, name: string, fallback: string): string {
-  const value = styles.getPropertyValue(name).trim();
-  return value || fallback;
-}
-
 /**
- * Reads the active @rtkelly-labs/design-system CSS custom properties directly from
- * documentElement so the Canvas 2D renderer stays 100% theme-driven (midnight & sketch)
- * without a single hardcoded colour literal.
+ * Game-world material palette for the Canvas 2D Habbo-style isometric gym renderer.
+ *
+ * Intentionally decoupled from @rtkelly-labs/design-system (which styles the HUD chrome
+ * around the canvas) so the isometric diorama reads as a warm, tactile pixel-art game world
+ * with authentic materials: plaster walls, maple wood, green turf, speckled rubber, brushed
+ * steel, IWF Olympic bumper plates, and warm avatar skin/apparel tones.
  */
-export function readCanvasThemePalette(): CanvasThemePalette {
-  const styles = window.getComputedStyle(document.documentElement);
-  const base = readToken(styles, '--ds-surface-base', 'Canvas');
-  const raised = readToken(styles, '--ds-surface-raised', base);
-  const sunken = readToken(styles, '--ds-surface-sunken', base);
-  const textPrimary = readToken(styles, '--ds-text-primary', 'CanvasText');
-  const borderStrong = readToken(styles, '--ds-border-strong', textPrimary);
-  const accentPrimary = readToken(styles, '--ds-accent-primary', textPrimary);
+export interface HabboWorldPalette {
+  backdrop: string;
+  backdropGrid: string;
+  outline: string;
+  outlineSoft: string;
+  shadow: string;
 
-  return {
-    surfaceBase: base,
-    surfaceRaised: raised,
-    surfaceSunken: sunken,
-    surfaceOverlay: readToken(styles, '--ds-surface-overlay', raised),
-    textPrimary,
-    textSecondary: readToken(styles, '--ds-text-secondary', textPrimary),
-    textMuted: readToken(styles, '--ds-text-muted', textPrimary),
-    textInverse: readToken(styles, '--ds-text-inverse', base),
-    borderStrong,
-    borderDefault: readToken(styles, '--ds-border-default', borderStrong),
-    borderSubtle: readToken(styles, '--ds-border-subtle', borderStrong),
-    accentPrimary,
-    accentSecondary: readToken(styles, '--ds-accent-secondary', accentPrimary),
-    accentTertiary: readToken(styles, '--ds-accent-tertiary', accentPrimary),
-    intentInfo: readToken(styles, '--ds-intent-info', accentPrimary),
-    intentSuccess: readToken(styles, '--ds-intent-success', accentPrimary),
-    intentWarning: readToken(styles, '--ds-intent-warning', accentPrimary),
-    intentDanger: readToken(styles, '--ds-intent-danger', accentPrimary),
-    paletteRed: readToken(styles, '--ds-palette-red', accentPrimary),
-    paletteOrange: readToken(styles, '--ds-palette-orange', accentPrimary),
-    paletteYellow: readToken(styles, '--ds-palette-yellow', accentPrimary),
-    paletteGreen: readToken(styles, '--ds-palette-green', accentPrimary),
-    paletteTeal: readToken(styles, '--ds-palette-teal', accentPrimary),
-    paletteCyan: readToken(styles, '--ds-palette-cyan', accentPrimary),
-    paletteBlue: readToken(styles, '--ds-palette-blue', accentPrimary),
-    paletteViolet: readToken(styles, '--ds-palette-violet', accentPrimary),
-    palettePink: readToken(styles, '--ds-palette-pink', accentPrimary),
-  };
+  // Room architecture (Habbo cut-away walls & slab)
+  wallLeft: string;
+  wallRight: string;
+  wallCap: string;
+  wallBaseboard: string;
+  windowFrame: string;
+  windowSky: string;
+  windowSheen: string;
+  posterBg: string;
+  posterAccent: string;
+  slabLeft: string;
+  slabRight: string;
+
+  // Floor materials
+  rubberA: string;
+  rubberB: string;
+  rubberSpeck: string;
+  turfA: string;
+  turfB: string;
+  turfLine: string;
+  woodA: string;
+  woodB: string;
+  woodGrain: string;
+  concreteA: string;
+  concreteB: string;
+  matA: string;
+  matB: string;
+
+  // Equipment & prop materials
+  steelLight: string;
+  steelMid: string;
+  steelDark: string;
+  ironTop: string;
+  ironLeft: string;
+  ironRight: string;
+  leatherTop: string;
+  leatherSide: string;
+  benchHighlight: string;
+  plateRed: string;
+  plateBlue: string;
+  plateYellow: string;
+  plateGreen: string;
+  kbBlue: string;
+  kbYellow: string;
+  kbGreen: string;
+  screenGlow: string;
+  waterWhite: string;
+  waterJugTop: string;
+  waterJugSide: string;
+  potTop: string;
+  potSide: string;
+  leafBright: string;
+  leafMid: string;
+  leafDark: string;
+  deskWoodTop: string;
+  deskWoodLeft: string;
+  deskWoodRight: string;
+  mirrorGlass: string;
+  mirrorSheen: string;
+
+  // Habbo pixel lifter avatar
+  skin: string;
+  hair: string;
+  headband: string;
+  shirt: string;
+  shorts: string;
+  shoe: string;
+  bubbleBg: string;
+  bubbleText: string;
+
+  // Selection, path, & thermal heatmap overlays
+  cursorHover: string;
+  cursorSelect: string;
+  replayPath: string;
+  heatCool: string;
+  heatMid: string;
+  heatHot: string;
+  heatLive: string;
 }
+
+export const HABBO_WORLD_PALETTE: HabboWorldPalette = {
+  backdrop: '#1a2030',
+  backdropGrid: '#262f45',
+  outline: '#171923',
+  outlineSoft: '#2e3446',
+  shadow: '#0d1018',
+
+  wallLeft: '#cfc9ba',
+  wallRight: '#e4dfd2',
+  wallCap: '#596378',
+  wallBaseboard: '#8a6f56',
+  windowFrame: '#4a5468',
+  windowSky: '#8fd3f4',
+  windowSheen: '#e6f7ff',
+  posterBg: '#252c3d',
+  posterAccent: '#f25c54',
+  slabLeft: '#4e5668',
+  slabRight: '#383f4f',
+
+  rubberA: '#353a46',
+  rubberB: '#2e333e',
+  rubberSpeck: '#525a6e',
+  turfA: '#3f9653',
+  turfB: '#37874a',
+  turfLine: '#e8f5ea',
+  woodA: '#cf985a',
+  woodB: '#c28a4d',
+  woodGrain: '#9e6c36',
+  concreteA: '#7a828f',
+  concreteB: '#6e7682',
+  matA: '#3f7ea1',
+  matB: '#377294',
+
+  steelLight: '#d8e0eb',
+  steelMid: '#9ca7b8',
+  steelDark: '#636d7f',
+  ironTop: '#474d5c',
+  ironLeft: '#323743',
+  ironRight: '#232730',
+  leatherTop: '#c43b45',
+  leatherSide: '#8c252d',
+  benchHighlight: '#e0636c',
+  plateRed: '#de3c3c',
+  plateBlue: '#2f72db',
+  plateYellow: '#ebb934',
+  plateGreen: '#3ca35b',
+  kbBlue: '#3891eb',
+  kbYellow: '#f2c138',
+  kbGreen: '#3eb568',
+  screenGlow: '#4ce0c3',
+  waterWhite: '#eef2f7',
+  waterJugTop: '#8ad8fa',
+  waterJugSide: '#42a5db',
+  potTop: '#d47448',
+  potSide: '#9e4c29',
+  leafBright: '#67cf6b',
+  leafMid: '#40a34c',
+  leafDark: '#277035',
+  deskWoodTop: '#b8824d',
+  deskWoodLeft: '#8f6035',
+  deskWoodRight: '#6e4725',
+  mirrorGlass: '#a8d8eb',
+  mirrorSheen: '#f0faff',
+
+  skin: '#f2c29b',
+  hair: '#3a2920',
+  headband: '#e84855',
+  shirt: '#3b82f6',
+  shorts: '#252a36',
+  shoe: '#f1f5f9',
+  bubbleBg: '#fffef7',
+  bubbleText: '#171923',
+
+  cursorHover: '#ffd166',
+  cursorSelect: '#4ce0c3',
+  replayPath: '#56ccf2',
+  heatCool: '#38bdf8',
+  heatMid: '#f59e0b',
+  heatHot: '#ef4444',
+  heatLive: '#22c55e',
+};

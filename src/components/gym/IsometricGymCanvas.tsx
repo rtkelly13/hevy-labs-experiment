@@ -1,13 +1,13 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Badge, Button, useTheme } from '@rtkelly-labs/design-system';
+import { Badge, Button } from '@rtkelly-labs/design-system';
 import { Camera, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
 import { getStationIntensity, type GymHevyProjection, type HeatmapMetric } from '@/lib/gym/mapper';
 import { getFloorKindAt } from '@/lib/gym/pathfinding';
 import type { AvatarFrameState } from '@/lib/gym/replay';
 import type { FloorKind, GymSpec, GymStation, StationKind, StationRotation } from '@/lib/gym/schema';
-import { readCanvasThemePalette, type CanvasThemePalette } from './palette';
+import { HABBO_WORLD_PALETTE, type HabboWorldPalette } from './palette';
 import {
   drawFloorTile,
   drawPixelAvatar,
@@ -39,13 +39,17 @@ export interface IsometricGymCanvasProps {
   livePulseEnabled?: boolean;
 }
 
-function heatColorForIntensity(intensity: number, p: CanvasThemePalette, metric: HeatmapMetric): string {
+function heatColorForIntensity(
+  intensity: number,
+  p: HabboWorldPalette,
+  metric: HeatmapMetric,
+): string {
   if (metric === 'recency') {
-    return intensity > 0.6 ? p.intentSuccess : intensity > 0.3 ? p.intentInfo : p.accentSecondary;
+    return intensity > 0.55 ? p.heatLive : intensity > 0.25 ? p.heatCool : p.heatMid;
   }
-  if (intensity > 0.72) return p.intentDanger;
-  if (intensity > 0.4) return p.intentWarning;
-  return p.accentPrimary;
+  if (intensity > 0.72) return p.heatHot;
+  if (intensity > 0.4) return p.heatMid;
+  return p.heatCool;
 }
 
 export function IsometricGymCanvas({
@@ -61,7 +65,6 @@ export function IsometricGymCanvas({
   highlightPath = [],
   livePulseEnabled = false,
 }: IsometricGymCanvasProps) {
-  const { level } = useTheme();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [zoom, setZoom] = useState<number>(1.15);
@@ -125,26 +128,24 @@ export function IsometricGymCanvas({
         canvas.height = targetH;
       }
 
-      const palette = readCanvasThemePalette();
+      const palette = HABBO_WORLD_PALETTE;
       const { originX, originY } = getOrigin();
 
       ctx.save();
       ctx.scale(dpr, dpr);
       ctx.imageSmoothingEnabled = false;
 
-      // Background fill
-      ctx.fillStyle = palette.surfaceSunken;
+      // Rich Habbo studio backdrop
+      ctx.fillStyle = palette.backdrop;
       ctx.fillRect(0, 0, canvasSize.width, canvasSize.height);
 
       // Subtle architectural dot grid in background
-      ctx.fillStyle = palette.borderSubtle;
-      ctx.globalAlpha = 0.35;
+      ctx.fillStyle = palette.backdropGrid;
       for (let y = 16; y < canvasSize.height; y += 24) {
         for (let x = 16; x < canvasSize.width; x += 24) {
-          ctx.fillRect(x, y, 1, 1);
+          ctx.fillRect(x, y, 2, 2);
         }
       }
-      ctx.globalAlpha = 1;
 
       ctx.scale(zoom, zoom);
 
@@ -169,7 +170,7 @@ export function IsometricGymCanvas({
           const onReplayPath = pathTiles.has(`${gx},${gy}`);
           const effectiveIntensity = onReplayPath ? Math.max(intensity, 0.35) : intensity;
           const heatColor = onReplayPath
-            ? palette.intentInfo
+            ? palette.replayPath
             : heatColorForIntensity(intensity, palette, heatmapMetric);
 
           const isHovered = hoveredTile?.x === gx && hoveredTile?.y === gy;
@@ -222,7 +223,7 @@ export function IsometricGymCanvas({
             drawStationSprite(ctx, ghostStation, originX, originY, palette, {
               ghost: true,
               heatIntensity: 0,
-              heatColor: palette.accentPrimary,
+              heatColor: palette.cursorSelect,
               pulsePhase: 0,
               isLivePulse: false,
             }),
@@ -275,7 +276,7 @@ export function IsometricGymCanvas({
     };
     frameId = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(frameId);
-  }, [drawScene, level, shouldAnimate]);
+  }, [drawScene, shouldAnimate]);
 
   const tileFromPointer = (clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
