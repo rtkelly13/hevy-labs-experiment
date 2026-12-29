@@ -22,6 +22,17 @@ export interface LabExperiment {
 
 export const LAB_EXPERIMENTS: readonly LabExperiment[] = [
   {
+    id: 'gym-world',
+    slug: 'gym-world',
+    title: 'Gym World & Atlas',
+    href: '/lab/gym-world',
+    category: 'Data Visualization',
+    status: 'candidate',
+    requiredScopes: ['read-workout', 'read-routine'],
+    summary:
+      'Habbo-style isometric pixel-art gym builder, open .gym.json interchange format, Hevy station heatmaps, A* workout replay, and Community Gym Atlas map.',
+  },
+  {
     id: 'explorer',
     slug: 'explorer',
     title: 'Data Explorer',
@@ -42,17 +53,6 @@ export const LAB_EXPERIMENTS: readonly LabExperiment[] = [
     requiredScopes: [],
     summary:
       'Verify developers.hevy.com OAuth setup, callback URL, least-privilege scopes, and session encryption.',
-  },
-  {
-    id: 'slot-01',
-    slug: 'slot-01',
-    title: 'Experiment Slot 01',
-    href: '/',
-    category: 'Insight',
-    status: 'slot',
-    requiredScopes: ['read-workout'],
-    summary:
-      'Reserved module slot. Register a new prototype in src/lib/experiments/registry.ts and add src/app/lab/<slug>/page.tsx.',
   },
   {
     id: 'slot-02',
