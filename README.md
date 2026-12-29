@@ -20,6 +20,8 @@ pnpm dev
 
 Open `http://localhost:3000`. Even with `.env.local` empty, click **Enter Demo Mode** in the topbar or overview to explore the workbench immediately.
 
+Try the [Gym World lighting field guide](docs/gym-world-lighting.md) to compare effects on the same miniature scene.
+
 ## Connecting Hevy OAuth (`developers.hevy.com`)
 
 1. Create an OAuth application in the [Hevy Developer Portal](https://developers.hevy.com).

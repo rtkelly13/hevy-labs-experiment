@@ -373,3 +373,15 @@ export const CLUB = {
   gold: '#ffc955',
   floor: { wood: '#efbc86', turf: '#76bb8b', rubber: '#a2b6c2', concrete: '#d0d8d4', mat: '#68c3c4' },
 } as const;
+
+export const LIGHT_LAB = {
+  warm: '#ffab4d',
+  sun: '#fff2a4',
+  cold: '#5c83ea',
+  haze: '#c6eaf8',
+  ink: '#151332',
+  fade: '#ac99aa',
+  white: '#fffdf0',
+  grainDark: '#100d25',
+  grainLight: '#fff9ee',
+} as const;

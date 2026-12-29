@@ -27,6 +27,9 @@ import {
   type VoxelCameraState,
 } from './voxel/camera';
 import { ART_DIRECTIONS, type ArtDirection } from './voxel/materials';
+import { LightingLab, type LightingState } from './LightingLab';
+import { BASE_LIGHT, RECIPES, matchingRecipe, type LightingMix } from './voxel/lighting';
+import { DEFAULT_GYM_THEME } from '@/lib/gym/schema';
 import { GymVoxelRenderer, type GymVoxelRenderParams } from './voxel/renderer';
 
 export type BuilderTool =
@@ -71,6 +74,10 @@ export function IsometricGymCanvas({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const compareRef = useRef<HTMLDialogElement>(null);
+  const [comparison, setComparison] = useState<'art' | { apply: (mix: LightingMix) => void } | null>(
+    null,
+  );
+  const compareLight = comparison !== null && comparison !== 'art';
   const lastFrame = useRef<GymVoxelRenderParams | null>(null);
   const rendererRef = useRef<GymVoxelRenderer | null>(null);
   const cameraRef = useRef<VoxelCameraState>(createGymCamera(gym.grid.width, gym.grid.height));
@@ -79,6 +86,12 @@ export function IsometricGymCanvas({
   const lastGymIdRef = useRef<string>(gym.id);
 
   const [direction, setDirection] = useState<ArtDirection>('club');
+  const [lighting, setLighting] = useState<LightingState>({
+    mix: BASE_LIGHT,
+    bypass: false,
+    split: false,
+  });
+  const [divider, setDivider] = useState(50);
   const [autoRotate, setAutoRotate] = useState<boolean>(false);
   const [explodedSlices, setExplodedSlices] = useState<boolean>(false);
   const [hoveredTile, setHoveredTile] = useState<{ x: number; y: number } | null>(null);
@@ -183,6 +196,7 @@ export function IsometricGymCanvas({
       const frame: GymVoxelRenderParams = {
         ctx,
         direction,
+        effects: lighting.bypass ? BASE_LIGHT : lighting.mix,
         viewW: canvasSize.width,
         viewH: canvasSize.height,
         gym,
@@ -202,6 +216,12 @@ export function IsometricGymCanvas({
         timeMs,
       };
       lastFrame.current = frame;
+      if (lighting.split) {
+        rendererRef.current.render({ ...frame, effects: BASE_LIGHT });
+        ctx.beginPath();
+        ctx.rect((frame.viewW * divider) / 100, 0, frame.viewW, frame.viewH);
+        ctx.clip();
+      }
       rendererRef.current.render(frame);
       ctx.restore();
     },
@@ -211,6 +231,8 @@ export function IsometricGymCanvas({
       builderMode,
       builderTool,
       direction,
+      lighting,
+      divider,
       canvasSize.height,
       canvasSize.width,
       gym,
@@ -318,7 +340,8 @@ export function IsometricGymCanvas({
 
   // Render the same simulation tick in each style on demand. This avoids
   // running additional animation loops or persisting any workout data.
-  const compareDirections = () => {
+  useEffect(() => {
+    if (!comparison) return;
     const dialog = compareRef.current,
       frame = lastFrame.current;
     if (!dialog || !frame) return;
@@ -332,13 +355,14 @@ export function IsometricGymCanvas({
       renderer.render({
         ...frame,
         ctx,
-        direction: ART_DIRECTIONS[index].id,
+        direction: comparison === 'art' ? ART_DIRECTIONS[index].id : frame.direction,
+        effects: comparison === 'art' ? frame.effects : RECIPES[index].mix,
         hoveredTile: null,
         ghostStation: null,
       });
     });
     dialog.showModal();
-  };
+  }, [comparison]);
 
   const handleExportPng = () => {
     const canvas = canvasRef.current;
@@ -462,23 +486,26 @@ export function IsometricGymCanvas({
             {name}
           </Button>
         ))}
-        <Button type="button" size="sm" variant="inverse" onClick={compareDirections}>
+        <Button type="button" size="sm" variant="inverse" onClick={() => setComparison('art')}>
           Compare
         </Button>
       </div>
       <dialog
         ref={compareRef}
-        aria-label="Compare art directions"
+        aria-label={compareLight ? 'Compare lighting recipes' : 'Compare art directions'}
         className="m-auto max-h-[94dvh] w-[min(94vw,140vh)] overflow-y-auto border-2 border-edge-strong bg-surface-base p-3 text-content-primary backdrop:bg-surface-base/80"
-        onClose={(event) =>
+        onClose={(event) => {
+          setComparison(null);
           event.currentTarget.querySelectorAll('canvas').forEach((canvas) => {
             canvas.width = 0;
             canvas.height = 0;
-          })
-        }
+          });
+        }}
       >
         <div className="mb-3 flex items-center justify-between gap-2">
-          <span className="font-mono text-xs font-bold uppercase">Choose an art direction</span>
+          <span className="font-mono text-xs font-bold uppercase">
+            {compareLight ? 'Choose a lighting recipe' : 'Choose an art direction'}
+          </span>
           <Button
             type="button"
             size="sm"
@@ -488,21 +515,33 @@ export function IsometricGymCanvas({
             Close
           </Button>
         </div>
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-          {ART_DIRECTIONS.map(({ id, name, description }) => (
+        <div
+          className={
+            compareLight
+              ? 'grid gap-2 sm:grid-cols-2 lg:grid-cols-3'
+              : 'grid gap-2 sm:grid-cols-2 lg:grid-cols-4'
+          }
+        >
+          {(compareLight ? RECIPES : ART_DIRECTIONS).map((option) => (
             <button
-              key={id}
+              key={option.name}
               type="button"
-              aria-pressed={direction === id}
-              className="border border-edge-subtle bg-surface-raised text-left first:sm:col-span-2 first:lg:row-span-2 hover:border-edge-strong aria-pressed:border-accent-primary"
+              aria-pressed={
+                'id' in option ? direction === option.id : matchingRecipe(lighting.mix) === option
+              }
+              className={`flex flex-col border border-edge-subtle bg-surface-raised text-left hover:border-edge-strong aria-pressed:border-accent-primary ${compareLight ? '' : 'first:sm:col-span-2 first:lg:row-span-2'}`}
               onClick={() => {
-                setDirection(id);
+                if ('id' in option) setDirection(option.id);
+                else if (compareLight) comparison.apply(option.mix);
                 compareRef.current?.close();
               }}
             >
               <canvas className="block w-full" aria-hidden="true" />
               <span className="block px-2 py-1.5 text-xs">
-                <strong>{name}</strong> <span className="text-content-muted">{description}</span>
+                <strong>{option.name}</strong>{' '}
+                <span className="text-content-muted">
+                  {'why' in option ? option.why : option.description}
+                </span>
               </span>
             </button>
           ))}
@@ -523,7 +562,37 @@ export function IsometricGymCanvas({
             setHoveredTile(null);
           }}
         />
+        {lighting.split && (
+          <>
+            <div
+              className="pointer-events-none absolute inset-y-0 border-l-2 border-edge-strong"
+              style={{ left: divider + '%' }}
+            />
+            <span className="pointer-events-none absolute left-2 top-2 bg-surface-base px-2 py-1 font-mono text-xs text-content-primary">
+              Original
+            </span>
+            <span className="pointer-events-none absolute right-2 top-2 bg-surface-base px-2 py-1 font-mono text-xs text-content-primary">
+              Mix
+            </span>
+            <input
+              aria-label="Lighting split position"
+              type="range"
+              min={0}
+              max={100}
+              value={divider}
+              onChange={(e) => setDivider(e.currentTarget.valueAsNumber)}
+              className="absolute inset-x-0 bottom-2 w-full cursor-ew-resize accent-accent-primary"
+            />
+          </>
+        )}
       </div>
+      <LightingLab
+        compare={(apply) => setComparison({ apply })}
+        value={lighting}
+        onChange={setLighting}
+        mood={(gym.theme ?? DEFAULT_GYM_THEME).lighting}
+        direction={direction}
+      />
     </div>
   );
 }

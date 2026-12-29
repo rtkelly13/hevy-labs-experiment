@@ -22,6 +22,7 @@ import { buildExteriorProps, getExteriorPropStack, type ExteriorPropInstance } f
 import { getAvatarVoxelStack, getStationVoxelStack } from './gymModels';
 import {
   EXTERIOR_COLORS,
+  LIGHT_LAB,
   ART,
   CLUB,
   type ArtDirection,
@@ -34,6 +35,8 @@ import {
 import { backdrop, finishSurface } from './artDirection';
 import { WALL_HEIGHT, wallTexture } from './architecture';
 import { ClubModel, type ClubActor } from './clubModels';
+import { BASE_LIGHT, type LightingMix } from './lighting';
+import { LightingPass, bloom, windowShafts } from './lightingPass';
 import type { BakedVoxelStack } from './voxelGrid';
 
 interface YawCacheEntry {
@@ -160,6 +163,7 @@ function drawSimsPlumbob(
 export interface GymVoxelRenderParams {
   ctx: CanvasRenderingContext2D;
   direction: ArtDirection;
+  effects: LightingMix;
   viewW: number;
   viewH: number;
   gym: GymSpec;
@@ -180,6 +184,7 @@ export interface GymVoxelRenderParams {
 }
 
 export class GymVoxelRenderer {
+  private readonly lighting = new LightingPass();
   private readonly yawCache = new Map<string, YawCacheEntry>();
   private cachePixels = 0;
   private gradedStrips = new WeakMap<BakedVoxelStack, HTMLCanvasElement>();
@@ -677,6 +682,7 @@ export class GymVoxelRenderer {
       direction,
       gym,
       projection,
+      effects,
       heatmapMetric,
       cam,
       yawMode,
@@ -1012,6 +1018,20 @@ export class GymVoxelRenderer {
     }
     for (const item of items) {
       if (item.alpha < 1) continue;
+      if (effects.contact) {
+        ctx.save();
+        ctx.translate(item.sx, item.sy);
+        ctx.scale(cam.zoom, cam.zoom * cam.squash);
+        const radius = item.actor ? 5 : Math.min(14, item.stack.width * 0.62);
+        const contact = ctx.createRadialGradient(0, 0, 0, 0, 0, radius);
+        contact.addColorStop(0, LIGHT_LAB.ink);
+        contact.addColorStop(0.45, LIGHT_LAB.ink + 'a0');
+        contact.addColorStop(1, LIGHT_LAB.ink + '00');
+        ctx.fillStyle = contact;
+        ctx.globalAlpha = effects.contact * 0.008;
+        ctx.fillRect(-radius, -radius, radius * 2, radius * 2);
+        ctx.restore();
+      }
       if (club) {
         ctx.save();
         ctx.translate(item.sx, item.sy);
@@ -1151,6 +1171,22 @@ export class GymVoxelRenderer {
             direction === 'dusk' ? 0.16 : 0.07,
           );
       }
+      if (effects.bloom && item.castsLightPool) {
+        const lamp = item.prop?.kind === 'street_lamp';
+        const height = lamp
+          ? 25
+          : item.prop?.kind === 'bollard'
+            ? 8
+            : item.prop?.kind === 'entrance'
+              ? 22
+              : 15;
+        const x = item.sx + (lamp ? 5 * Math.cos(yaw + item.localYaw) * cam.zoom : 0);
+        const y =
+          item.sy -
+          height * cam.zoom * Math.sqrt(1 - cam.squash ** 2) * cam.sliceSpread +
+          (lamp ? 5 * Math.sin(yaw + item.localYaw) * cam.zoom * cam.squash : 0);
+        bloom(ctx, x, y, (lamp ? 30 : 17) * cam.zoom, effects.bloom, effects.warmth < 0);
+      }
       if (entry?.emissiveCanvas) {
         ctx.globalCompositeOperation = 'lighter';
         ctx.globalAlpha =
@@ -1169,6 +1205,23 @@ export class GymVoxelRenderer {
     };
     for (const item of items) if (item.behind) drawItem(item);
     this.drawCutawayRoomWalls(ctx, gym, cam, viewW, viewH, yaw, direction);
+    if (effects.haze) {
+      ctx.save();
+      const fog = ctx.createLinearGradient(0, 0, 0, viewH * 0.65);
+      const tone = effects.warmth > 0 ? LIGHT_LAB.white : LIGHT_LAB.haze;
+      fog.addColorStop(0, tone);
+      fog.addColorStop(0.43, tone + 'b8');
+      fog.addColorStop(1, tone + '00');
+      ctx.globalAlpha = effects.haze * 0.0075;
+      ctx.fillStyle = fog;
+      ctx.fillRect(0, 0, viewW, viewH);
+      ctx.restore();
+    }
+    windowShafts(ctx, viewW, viewH, cam, yaw, w, h, effects);
+    if (effects.bloom) {
+      const sign = worldToScreen(w / 2, cos >= 0 ? 0 : h, 19, cam, viewW, viewH, yaw);
+      bloom(ctx, sign.sx, sign.sy, cam.zoom * 34, effects.bloom * 0.65, effects.warmth < 0);
+    }
     for (const item of items) if (!item.behind) drawItem(item);
 
     ctx.save();
@@ -1197,6 +1250,7 @@ export class GymVoxelRenderer {
       }
       ctx.restore();
     }
+    if (effects !== BASE_LIGHT) this.lighting.finish(ctx, viewW, viewH, effects);
     // Keep selection text in the inspector until the pointer is over the station.
     for (const item of items) {
       const headTopY = item.sy - 23 * Math.sqrt(1 - cam.squash ** 2) * cam.zoom * cam.sliceSpread;
