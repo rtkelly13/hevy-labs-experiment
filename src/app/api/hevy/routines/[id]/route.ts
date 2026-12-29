@@ -4,6 +4,7 @@ import { HevyApiError } from '@/lib/hevy/client';
 import { buildDemoSnapshot } from '@/lib/hevy/demo-data';
 import { getHevyContext } from '@/lib/hevy/server';
 import type { CreateRoutineInput, HevyRoutine, HevySetType } from '@/lib/hevy/types';
+import { attachQuotaHeaders, enforceApiQuota } from '@/lib/quota/guard';
 
 const VALID_SET_TYPES = new Set<HevySetType>(['warmup', 'normal', 'failure', 'dropset']);
 
@@ -179,50 +180,73 @@ export async function PUT(
     await writeOAuthSession(context.refreshedSession);
   }
 
+  const quota = await enforceApiQuota(request, 'hevy_routine_write', {
+    mode: context.mode,
+    userId: context.session?.userId,
+  });
+  if (!quota.allowed) {
+    return quota.response;
+  }
+
   if (context.mode === 'disconnected') {
-    return NextResponse.json(
-      { ok: false, error: 'Not connected. Sign in with Hevy OAuth or enable Demo Mode.' },
-      { status: 401, headers: { 'Cache-Control': 'no-store' } },
+    return attachQuotaHeaders(
+      NextResponse.json(
+        { ok: false, error: 'Not connected. Sign in with Hevy OAuth or enable Demo Mode.' },
+        { status: 401, headers: { 'Cache-Control': 'no-store' } },
+      ),
+      quota.headers,
     );
   }
 
   if (context.mode === 'demo' || !context.client) {
     const routine = buildSimulatedUpdatedRoutine(routineId, parsed.data);
-    return NextResponse.json(
-      {
-        ok: true,
-        mode: 'demo',
-        persistedToHevy: false,
-        simulated: true,
-        routine,
-      },
-      { status: 200, headers: { 'Cache-Control': 'no-store' } },
+    return attachQuotaHeaders(
+      NextResponse.json(
+        {
+          ok: true,
+          mode: 'demo',
+          persistedToHevy: false,
+          simulated: true,
+          routine,
+        },
+        { status: 200, headers: { 'Cache-Control': 'no-store' } },
+      ),
+      quota.headers,
     );
   }
 
   try {
     const routine = await context.client.updateRoutine(routineId, parsed.data);
-    return NextResponse.json(
-      {
-        ok: true,
-        mode: context.mode,
-        persistedToHevy: true,
-        routine,
-      },
-      { status: 200, headers: { 'Cache-Control': 'no-store' } },
+    return attachQuotaHeaders(
+      NextResponse.json(
+        {
+          ok: true,
+          mode: context.mode,
+          persistedToHevy: true,
+          routine,
+        },
+        { status: 200, headers: { 'Cache-Control': 'no-store' } },
+      ),
+      quota.headers,
     );
   } catch (err) {
     if (err instanceof HevyApiError) {
       const status = err.status >= 400 && err.status < 500 ? err.status : 502;
-      return NextResponse.json(
-        { ok: false, error: err.message, detail: err.responseBody.slice(0, 300) },
-        { status, headers: { 'Cache-Control': 'no-store' } },
+      return attachQuotaHeaders(
+        NextResponse.json(
+          { ok: false, error: err.message, detail: err.responseBody.slice(0, 300) },
+          { status, headers: { 'Cache-Control': 'no-store' } },
+        ),
+        quota.headers,
       );
     }
     const message = err instanceof Error ? err.message : 'Failed to update routine in Hevy.';
-    return NextResponse.json(
-      { ok: false, error: message },
-      { status: 502, headers: { 'Cache-Control': 'no-store' } },
+    return attachQuotaHeaders(
+      NextResponse.json(
+        { ok: false, error: message },
+        { status: 502, headers: { 'Cache-Control': 'no-store' } },
+      ),
+      quota.headers,
     );
   }
 }

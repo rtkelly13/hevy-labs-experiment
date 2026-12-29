@@ -5,6 +5,7 @@ import { buildDemoSnapshot } from '@/lib/hevy/demo-data';
 import { workoutDurationMinutes } from '@/lib/hevy/metrics';
 import { getHevyContext } from '@/lib/hevy/server';
 import type { HevyWorkoutEvent } from '@/lib/hevy/types';
+import { attachQuotaHeaders, enforceApiQuota } from '@/lib/quota/guard';
 
 interface BufferedWebhookEvent {
   id: string;
@@ -90,26 +91,40 @@ export async function GET(request: Request) {
     await writeOAuthSession(context.refreshedSession);
   }
 
+  const quota = await enforceApiQuota(request, 'hevy_events_poll', {
+    mode: context.mode,
+    userId: context.session?.userId,
+  });
+  if (!quota.allowed) {
+    return quota.response;
+  }
+
   const webhookEvents = readFilteredWebhookEvents(since);
 
   if (simulate) {
     const simulatedEvent = buildSimulatedJustFinishedEvent();
-    return NextResponse.json(
-      {
-        ok: true,
-        mode: context.mode === 'disconnected' ? 'demo' : context.mode,
-        simulated: true,
-        events: [simulatedEvent],
-        webhookEvents,
-      },
-      { headers: { 'Cache-Control': 'no-store' } },
+    return attachQuotaHeaders(
+      NextResponse.json(
+        {
+          ok: true,
+          mode: context.mode === 'disconnected' ? 'demo' : context.mode,
+          simulated: true,
+          events: [simulatedEvent],
+          webhookEvents,
+        },
+        { headers: { 'Cache-Control': 'no-store' } },
+      ),
+      quota.headers,
     );
   }
 
   if (context.mode === 'disconnected') {
-    return NextResponse.json(
-      { ok: false, error: 'Not connected. Sign in with Hevy OAuth or enable Demo Mode.' },
-      { status: 401, headers: { 'Cache-Control': 'no-store' } },
+    return attachQuotaHeaders(
+      NextResponse.json(
+        { ok: false, error: 'Not connected. Sign in with Hevy OAuth or enable Demo Mode.' },
+        { status: 401, headers: { 'Cache-Control': 'no-store' } },
+      ),
+      quota.headers,
     );
   }
 
@@ -119,45 +134,57 @@ export async function GET(request: Request) {
       ? [{ type: 'updated', id: latestDemo.id, workout: latestDemo }]
       : [];
     const events = mergeWebhookEventsIntoList(baseEvents, webhookEvents);
-    return NextResponse.json(
-      {
-        ok: true,
-        mode: 'demo',
-        simulated: false,
-        events,
-        webhookEvents,
-      },
-      { headers: { 'Cache-Control': 'no-store' } },
+    return attachQuotaHeaders(
+      NextResponse.json(
+        {
+          ok: true,
+          mode: 'demo',
+          simulated: false,
+          events,
+          webhookEvents,
+        },
+        { headers: { 'Cache-Control': 'no-store' } },
+      ),
+      quota.headers,
     );
   }
 
   try {
     const result = await context.client.getWorkoutEvents(1, 10, since);
     const events = mergeWebhookEventsIntoList(result.items, webhookEvents);
-    return NextResponse.json(
-      {
-        ok: true,
-        mode: context.mode,
-        simulated: false,
-        page: result.page,
-        pageCount: result.page_count,
-        events,
-        webhookEvents,
-      },
-      { headers: { 'Cache-Control': 'no-store' } },
+    return attachQuotaHeaders(
+      NextResponse.json(
+        {
+          ok: true,
+          mode: context.mode,
+          simulated: false,
+          page: result.page,
+          pageCount: result.page_count,
+          events,
+          webhookEvents,
+        },
+        { headers: { 'Cache-Control': 'no-store' } },
+      ),
+      quota.headers,
     );
   } catch (err) {
     if (err instanceof HevyApiError) {
       const status = err.status >= 400 && err.status < 500 ? err.status : 502;
-      return NextResponse.json(
-        { ok: false, error: err.message, detail: err.responseBody.slice(0, 300) },
-        { status, headers: { 'Cache-Control': 'no-store' } },
+      return attachQuotaHeaders(
+        NextResponse.json(
+          { ok: false, error: err.message, detail: err.responseBody.slice(0, 300) },
+          { status, headers: { 'Cache-Control': 'no-store' } },
+        ),
+        quota.headers,
       );
     }
     const message = err instanceof Error ? err.message : 'Failed to load workout events from Hevy.';
-    return NextResponse.json(
-      { ok: false, error: message },
-      { status: 502, headers: { 'Cache-Control': 'no-store' } },
+    return attachQuotaHeaders(
+      NextResponse.json(
+        { ok: false, error: message },
+        { status: 502, headers: { 'Cache-Control': 'no-store' } },
+      ),
+      quota.headers,
     );
   }
 }

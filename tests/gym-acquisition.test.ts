@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { GET as osmLookupGet } from '@/app/api/gym/osm-lookup/route';
+import { resetOsmCacheForTests } from '@/lib/quota/osmCache';
+import { resetMemoryQuotaStoreForTests } from '@/lib/quota/store';
 import {
   BRAND_ARCHETYPES,
   SAMPLE_OSM_FOOTPRINTS,
@@ -18,6 +20,11 @@ import { buildDemoSnapshot } from '@/lib/hevy/demo-data';
 
 describe('Multi-funnel gym data acquisition pipeline', () => {
   const snapshot = buildDemoSnapshot();
+
+  beforeEach(() => {
+    resetMemoryQuotaStoreForTests();
+    resetOsmCacheForTests();
+  });
 
   it('converts all 3 SAMPLE_OSM_FOOTPRINTS into valid GymSpec 0.1-beta layouts with centroids and perimeter walls', () => {
     expect(SAMPLE_OSM_FOOTPRINTS).toHaveLength(3);

@@ -1,5 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
+import { attachQuotaHeaders, enforceApiQuota } from '@/lib/quota/guard';
 
 const MAX_BUFFER_SIZE = 25;
 
@@ -56,30 +57,47 @@ export async function GET() {
 
 export async function POST(request: Request) {
   const configuredSecret = process.env.HEVY_WEBHOOK_SECRET?.trim();
-  if (configuredSecret) {
-    const provided = extractWebhookToken(request);
-    if (!provided || !constantTimeMatch(configuredSecret, provided)) {
-      return NextResponse.json(
+  const provided = configuredSecret ? extractWebhookToken(request) : null;
+  const secretAuthorized =
+    !configuredSecret || (provided !== null && constantTimeMatch(configuredSecret, provided));
+
+  const quota = await enforceApiQuota(request, 'hevy_webhook', {
+    mode: configuredSecret && secretAuthorized ? 'api-key' : 'disconnected',
+  });
+  if (!quota.allowed) {
+    return quota.response;
+  }
+
+  if (!secretAuthorized) {
+    return attachQuotaHeaders(
+      NextResponse.json(
         { ok: false, error: 'Unauthorized webhook request.' },
         { status: 401, headers: { 'Cache-Control': 'no-store' } },
-      );
-    }
+      ),
+      quota.headers,
+    );
   }
 
   let body: unknown;
   try {
     body = await request.json();
   } catch {
-    return NextResponse.json(
-      { ok: false, error: 'Invalid JSON webhook payload.' },
-      { status: 400, headers: { 'Cache-Control': 'no-store' } },
+    return attachQuotaHeaders(
+      NextResponse.json(
+        { ok: false, error: 'Invalid JSON webhook payload.' },
+        { status: 400, headers: { 'Cache-Control': 'no-store' } },
+      ),
+      quota.headers,
     );
   }
 
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
-    return NextResponse.json(
-      { ok: false, error: 'Webhook payload must be a JSON object.' },
-      { status: 400, headers: { 'Cache-Control': 'no-store' } },
+    return attachQuotaHeaders(
+      NextResponse.json(
+        { ok: false, error: 'Webhook payload must be a JSON object.' },
+        { status: 400, headers: { 'Cache-Control': 'no-store' } },
+      ),
+      quota.headers,
     );
   }
 
@@ -96,17 +114,23 @@ export async function POST(request: Request) {
     nestedPayload?.workout_id;
 
   if (typeof rawWorkoutId !== 'string' || rawWorkoutId.trim().length === 0) {
-    return NextResponse.json(
-      { ok: false, error: 'Webhook payload requires a non-empty workoutId.' },
-      { status: 400, headers: { 'Cache-Control': 'no-store' } },
+    return attachQuotaHeaders(
+      NextResponse.json(
+        { ok: false, error: 'Webhook payload requires a non-empty workoutId.' },
+        { status: 400, headers: { 'Cache-Control': 'no-store' } },
+      ),
+      quota.headers,
     );
   }
 
   const rawType = record.type;
   if (rawType !== undefined && (typeof rawType !== 'string' || rawType.trim().length === 0)) {
-    return NextResponse.json(
-      { ok: false, error: 'Webhook event type must be a non-empty string when provided.' },
-      { status: 400, headers: { 'Cache-Control': 'no-store' } },
+    return attachQuotaHeaders(
+      NextResponse.json(
+        { ok: false, error: 'Webhook event type must be a non-empty string when provided.' },
+        { status: 400, headers: { 'Cache-Control': 'no-store' } },
+      ),
+      quota.headers,
     );
   }
 
@@ -127,8 +151,11 @@ export async function POST(request: Request) {
     buffer.length = MAX_BUFFER_SIZE;
   }
 
-  return NextResponse.json(
-    { ok: true, received: true, event },
-    { status: 200, headers: { 'Cache-Control': 'no-store' } },
+  return attachQuotaHeaders(
+    NextResponse.json(
+      { ok: true, received: true, event },
+      { status: 200, headers: { 'Cache-Control': 'no-store' } },
+    ),
+    quota.headers,
   );
 }

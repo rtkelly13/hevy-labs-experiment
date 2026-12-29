@@ -1,16 +1,58 @@
 import { NextResponse } from 'next/server';
+import { readHevyEnv } from '@/lib/auth/config';
+import { isDemoModeEnabled, readOAuthSession } from '@/lib/auth/session';
 import {
   SAMPLE_OSM_FOOTPRINTS,
   buildOverpassGymQuery,
   type OverpassElement,
   type OverpassResponse,
 } from '@/lib/gym/acquisition';
+import {
+  attachQuotaHeaders,
+  enforceApiQuota,
+  type QuotaConnectionMode,
+} from '@/lib/quota/guard';
+import {
+  getCachedOsmFootprint,
+  setCachedOsmFootprint,
+} from '@/lib/quota/osmCache';
 
 const OVERPASS_INTERPRETER_URL = 'https://overpass-api.de/api/interpreter';
 const OVERPASS_TIMEOUT_MS = 4_000;
 const DEFAULT_RADIUS_METERS = 350;
 const MIN_RADIUS_METERS = 50;
 const MAX_RADIUS_METERS = 1_500;
+
+interface CachedOsmFootprintPayload {
+  ok: true;
+  source: 'overpass';
+  query: { lat: number; lng: number; radius: number };
+  elements: OverpassElement[];
+}
+
+async function resolveOsmAuthContext(): Promise<{
+  mode: QuotaConnectionMode;
+  userId?: string;
+}> {
+  try {
+    if (await isDemoModeEnabled()) {
+      return { mode: 'demo' };
+    }
+
+    const session = await readOAuthSession();
+    if (session) {
+      return { mode: 'oauth', userId: session.userId };
+    }
+  } catch {
+    // Fallback cleanly when invoked outside Next.js request cookie scope
+  }
+
+  if (readHevyEnv().localApiKey) {
+    return { mode: 'api-key' };
+  }
+
+  return { mode: 'disconnected' };
+}
 
 function parseBoundedNumber(
   raw: string | null,
@@ -39,11 +81,17 @@ function buildOfflineFallbackResponse(
     {
       ok: true,
       source: 'offline_fallback' as const,
+      cached: false,
       query: { lat, lng, radius },
       fallbackSample: SAMPLE_OSM_FOOTPRINTS[0],
       note,
     },
-    { headers: { 'Cache-Control': 'no-store' } },
+    {
+      headers: {
+        'Cache-Control': 'no-store',
+        'X-OSM-Cache': 'MISS',
+      },
+    },
   );
 }
 
@@ -85,6 +133,37 @@ export async function GET(request: Request) {
     radius = Math.round(parsedRadius);
   }
 
+  const authContext = await resolveOsmAuthContext();
+  const cached = getCachedOsmFootprint<CachedOsmFootprintPayload>(lat, lng, radius);
+
+  if (cached) {
+    const quota = await enforceApiQuota(request, 'osm_overpass_cache_hit', authContext);
+    if (!quota.allowed) {
+      return quota.response;
+    }
+
+    return attachQuotaHeaders(
+      NextResponse.json(
+        {
+          ...cached,
+          cached: true,
+        },
+        {
+          headers: {
+            'Cache-Control': 'no-store',
+            'X-OSM-Cache': 'HIT',
+          },
+        },
+      ),
+      quota.headers,
+    );
+  }
+
+  const quota = await enforceApiQuota(request, 'osm_overpass_lookup', authContext);
+  if (!quota.allowed) {
+    return quota.response;
+  }
+
   const overpassQuery = buildOverpassGymQuery(lat, lng, radius);
 
   try {
@@ -101,11 +180,14 @@ export async function GET(request: Request) {
     });
 
     if (!response.ok) {
-      return buildOfflineFallbackResponse(
-        lat,
-        lng,
-        radius,
-        `Overpass API returned HTTP ${response.status}. Loaded bundled OSM footprint sample so synthesis continues offline.`,
+      return attachQuotaHeaders(
+        buildOfflineFallbackResponse(
+          lat,
+          lng,
+          radius,
+          `Overpass API returned HTTP ${response.status}. Loaded bundled OSM footprint sample so synthesis continues offline.`,
+        ),
+        quota.headers,
       );
     }
 
@@ -115,33 +197,54 @@ export async function GET(request: Request) {
       : [];
 
     if (elements.length === 0) {
-      return buildOfflineFallbackResponse(
-        lat,
-        lng,
-        radius,
-        `No OpenStreetMap fitness building polygons found within ${radius}m of (${lat.toFixed(4)}, ${lng.toFixed(4)}). Loaded bundled OSM sample instead.`,
+      return attachQuotaHeaders(
+        buildOfflineFallbackResponse(
+          lat,
+          lng,
+          radius,
+          `No OpenStreetMap fitness building polygons found within ${radius}m of (${lat.toFixed(4)}, ${lng.toFixed(4)}). Loaded bundled OSM sample instead.`,
+        ),
+        quota.headers,
       );
     }
 
-    return NextResponse.json(
-      {
-        ok: true,
-        source: 'overpass' as const,
-        query: { lat, lng, radius },
-        elements,
-      },
-      { headers: { 'Cache-Control': 'no-store' } },
+    const resultPayload: CachedOsmFootprintPayload = {
+      ok: true,
+      source: 'overpass',
+      query: { lat, lng, radius },
+      elements,
+    };
+
+    setCachedOsmFootprint(lat, lng, radius, resultPayload);
+
+    return attachQuotaHeaders(
+      NextResponse.json(
+        {
+          ...resultPayload,
+          cached: false,
+        },
+        {
+          headers: {
+            'Cache-Control': 'no-store',
+            'X-OSM-Cache': 'MISS',
+          },
+        },
+      ),
+      quota.headers,
     );
   } catch (err) {
     const reason =
       err instanceof Error && err.name === 'TimeoutError'
         ? `Overpass API timed out after ${OVERPASS_TIMEOUT_MS / 1000}s`
         : 'Overpass API unreachable or offline';
-    return buildOfflineFallbackResponse(
-      lat,
-      lng,
-      radius,
-      `${reason}. Loaded bundled OSM footprint sample so synthesis continues seamlessly.`,
+    return attachQuotaHeaders(
+      buildOfflineFallbackResponse(
+        lat,
+        lng,
+        radius,
+        `${reason}. Loaded bundled OSM footprint sample so synthesis continues seamlessly.`,
+      ),
+      quota.headers,
     );
   }
 }

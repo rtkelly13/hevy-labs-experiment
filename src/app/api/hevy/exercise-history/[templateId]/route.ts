@@ -5,6 +5,7 @@ import { buildDemoSnapshot } from '@/lib/hevy/demo-data';
 import { computeExerciseProgress } from '@/lib/hevy/exercise-stats';
 import { getHevyContext } from '@/lib/hevy/server';
 import type { HevyExerciseHistoryEntry, HevyWorkout } from '@/lib/hevy/types';
+import { attachQuotaHeaders, enforceApiQuota } from '@/lib/quota/guard';
 
 function extractHistoryFromWorkouts(
   templateId: string,
@@ -80,7 +81,7 @@ function groupHistoryIntoWorkouts(
 }
 
 export async function GET(
-  _request: Request,
+  request: Request,
   routeContext: { params: Promise<{ templateId: string }> },
 ) {
   const { templateId: rawTemplateId } = await routeContext.params;
@@ -97,10 +98,21 @@ export async function GET(
     await writeOAuthSession(context.refreshedSession);
   }
 
+  const quota = await enforceApiQuota(request, 'hevy_exercise_history', {
+    mode: context.mode,
+    userId: context.session?.userId,
+  });
+  if (!quota.allowed) {
+    return quota.response;
+  }
+
   if (context.mode === 'disconnected') {
-    return NextResponse.json(
-      { ok: false, error: 'Not connected. Sign in with Hevy OAuth or enable Demo Mode.' },
-      { status: 401, headers: { 'Cache-Control': 'no-store' } },
+    return attachQuotaHeaders(
+      NextResponse.json(
+        { ok: false, error: 'Not connected. Sign in with Hevy OAuth or enable Demo Mode.' },
+        { status: 401, headers: { 'Cache-Control': 'no-store' } },
+      ),
+      quota.headers,
     );
   }
 
@@ -112,14 +124,17 @@ export async function GET(
       snapshot.exerciseTemplates,
     );
     const history = extractHistoryFromWorkouts(templateId, snapshot.workouts);
-    return NextResponse.json(
-      {
-        ok: true,
-        mode: 'demo',
-        progress,
-        history,
-      },
-      { headers: { 'Cache-Control': 'no-store' } },
+    return attachQuotaHeaders(
+      NextResponse.json(
+        {
+          ok: true,
+          mode: 'demo',
+          progress,
+          history,
+        },
+        { headers: { 'Cache-Control': 'no-store' } },
+      ),
+      quota.headers,
     );
   }
 
@@ -127,28 +142,37 @@ export async function GET(
     const history = await context.client.getExerciseHistory(templateId);
     const groupedWorkouts = groupHistoryIntoWorkouts(templateId, history);
     const progress = computeExerciseProgress(templateId, groupedWorkouts, []);
-    return NextResponse.json(
-      {
-        ok: true,
-        mode: context.mode,
-        progress,
-        history,
-      },
-      { headers: { 'Cache-Control': 'no-store' } },
+    return attachQuotaHeaders(
+      NextResponse.json(
+        {
+          ok: true,
+          mode: context.mode,
+          progress,
+          history,
+        },
+        { headers: { 'Cache-Control': 'no-store' } },
+      ),
+      quota.headers,
     );
   } catch (err) {
     if (err instanceof HevyApiError) {
       const status = err.status >= 400 && err.status < 500 ? err.status : 502;
-      return NextResponse.json(
-        { ok: false, error: err.message, detail: err.responseBody.slice(0, 300) },
-        { status, headers: { 'Cache-Control': 'no-store' } },
+      return attachQuotaHeaders(
+        NextResponse.json(
+          { ok: false, error: err.message, detail: err.responseBody.slice(0, 300) },
+          { status, headers: { 'Cache-Control': 'no-store' } },
+        ),
+        quota.headers,
       );
     }
     const message =
       err instanceof Error ? err.message : 'Failed to load exercise history from Hevy.';
-    return NextResponse.json(
-      { ok: false, error: message },
-      { status: 502, headers: { 'Cache-Control': 'no-store' } },
+    return attachQuotaHeaders(
+      NextResponse.json(
+        { ok: false, error: message },
+        { status: 502, headers: { 'Cache-Control': 'no-store' } },
+      ),
+      quota.headers,
     );
   }
 }

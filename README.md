@@ -90,19 +90,58 @@ pnpm verify
 
 ---
 
-## Vercel Deployment & Environment Variables
+## Production Deployment (Vercel), Public-Data Policy & Cost Guardrails
 
-Configure your OAuth app at [`developers.hevy.com`](https://developers.hevy.com) with redirect URIs:
-- Local: `http://localhost:3000/api/auth/callback`
-- Production: `https://<your-vercel-domain>/api/auth/callback`
+### Strictly Public Data Policy & Zero-Server-Egress Client Compute
+Every external data integration in this project is restricted to explicitly public, licensed, or user-authorized sources (`src/lib/quota/policy.ts`, auditable live at `/lab/settings` and `GET /api/usage`):
 
-Set the following Environment Variables in `.env.local` and **Vercel Project Settings → Environment Variables**:
+- **Hevy Public API v1 (OAuth 2.0)**: Authorized user workouts, routines, exercise templates, and events via least-privilege OAuth 2.0—or local synthetic Judge Demo Mode with `0` external API calls.
+- **OpenStreetMap Building Footprints (Overpass API, ODbL 1.0)**: Public `leisure=fitness_centre` building polygons fetched with strict rate limits and a **15-minute spatial grid cache** (`~110m` coordinate buckets, `50m` radius buckets, max `250` cached cells) so repeat lookups in the same neighbourhood cost `$0` upstream.
+- **OpenStreetMap Standard Tiles & Esri World Imagery (Client-Only)**: Fetched directly by the browser with required attribution (`$0` server bandwidth, never proxied or stored server-side).
+- **`$0` Browser-Local Compute**: Canvas 2D floorplan/voxel rendering, 2x Print Card export, walkthrough Video Keyframe sampling, URL deflate share links, and A\* multi-floor pathfinding all run locally in the browser (`$0.0000` server compute).
+
+### Per-Route Rate Limits & Micro-USD Cost Controls
+All metered API routes pass through `enforceApiQuota` (`src/lib/quota/guard.ts`), identifying subjects via SHA-256 hashed opaque IDs (`u_*`, `d_*`, `a_*` — no raw IPs or user IDs stored) and returning standard `X-RateLimit-*`, `X-User-Cost-Usd`, `X-User-Budget-Remaining-Usd`, `X-Quota-Backend`, and `Retry-After` headers on `429`:
+
+| Operation | Route | 15m Limit (Auth / Anon) | Unit Micro-Cost |
+| --- | --- | ---: | ---: |
+| `hevy_snapshot` | `/api/hevy/snapshot` | `30 / 20` | `$0.00005` (`50 µUSD`) |
+| `hevy_routine_write` | `/api/hevy/routines` | `15 / 10` | `$0.0001` (`100 µUSD`) |
+| `hevy_events_poll` | `/api/hevy/events` | `60 / 30` | `$0.00002` (`20 µUSD`) |
+| `hevy_exercise_history` | `/api/hevy/exercise-history/[templateId]` | `45 / 25` | `$0.00004` (`40 µUSD`) |
+| `hevy_webhook` | `/api/hevy/webhook` | `60 / 60` | `$0.000015` (`15 µUSD`) |
+| `osm_overpass_lookup` | `/api/gym/osm-lookup` (cache miss) | `10 / 6` | `$0.00025` (`250 µUSD`) |
+| `osm_overpass_cache_hit` | `/api/gym/osm-lookup` (spatial cache hit) | `60 / 30` | `$0.00001` (`10 µUSD`) |
+| `auth_demo` | `/api/auth/demo` | `20 / 20` | `$0.00001` (`10 µUSD`) |
+| `auth_login` | `/api/auth/login` | `20 / 15` | `$0.00002` (`20 µUSD`) |
+
+- **Per-User Daily Caps (UTC day)**: `$0.05` (`HEVY_LABS_DAILY_COST_CAP_USD`) for authenticated users and `$0.01` (`HEVY_LABS_ANON_DAILY_COST_CAP_USD`) for anonymous/demo visitors.
+- **Global Daily Circuit Breaker**: `$5.00/day` (`HEVY_LABS_GLOBAL_DAILY_CAP_USD`) across all subjects combined; trips `429` cleanly before runaway serverless spend can occur.
+- **Overpass Spatial Cache**: 15-minute TTL on `~110m` grid cells (`src/lib/quota/osmCache.ts`), preventing burst traffic to public Overpass endpoints.
+
+### One-Minute Vercel Deploy Checklist
+1. **Register OAuth Redirect URIs** at [`developers.hevy.com`](https://developers.hevy.com):
+   - Local: `http://localhost:3000/api/auth/callback`
+   - Production: `https://<your-vercel-domain>/api/auth/callback`
+2. **Set Environment Variables** in **Vercel Project Settings → Environment Variables** (never set `HEVY_API_KEY` in production):
+   - `HEVY_CLIENT_ID`, `HEVY_CLIENT_SECRET`, and `SESSION_SECRET` (`openssl rand -base64 32`)
+   - Connect **Upstash Redis** (or Vercel KV) and set `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` for consistent global rate-limit & spend enforcement across all serverless isolates (falls back automatically to a bounded 5,000-key in-memory store when unset).
+   - Optionally tune `APP_URL`, `HEVY_WEBHOOK_SECRET`, `HEVY_LABS_DAILY_COST_CAP_USD`, `HEVY_LABS_ANON_DAILY_COST_CAP_USD`, and `HEVY_LABS_GLOBAL_DAILY_CAP_USD`.
+3. **Verify Post-Deploy Endpoints**:
+   - `GET /api/health` — confirms `ok: true`, `publicDataOnly: true`, `oauthConfigured`, `sessionSecretConfigured`, and `quotaBackend: "upstash"`.
+   - `GET /api/usage` — confirms live per-subject rate limits, daily spend caps, and OSM spatial cache stats.
+   - Visit `/lab/settings` — inspect the **Vercel Production Readiness** card and **Live Per-User Quota, Cost & Public-Data Ledger**.
 
 | Variable | Required | Description |
 | --- | --- | --- |
 | `HEVY_CLIENT_ID` | For live OAuth | Hevy OAuth 2.0 application client ID |
 | `HEVY_CLIENT_SECRET` | For live OAuth | Hevy OAuth 2.0 application client secret |
 | `SESSION_SECRET` | For live OAuth | 32+ byte secret for AES-256-GCM stateless session cookies (`openssl rand -base64 32`) |
+| `UPSTASH_REDIS_REST_URL` | Recommended on Vercel | Upstash Redis REST endpoint for global multi-isolate rate limits & daily cost caps |
+| `UPSTASH_REDIS_REST_TOKEN` | Recommended on Vercel | Upstash Redis REST bearer token paired with `UPSTASH_REDIS_REST_URL` |
+| `HEVY_LABS_DAILY_COST_CAP_USD` | Optional | Per-authenticated-user daily API budget cap in USD (default: `0.05`) |
+| `HEVY_LABS_ANON_DAILY_COST_CAP_USD` | Optional | Per-anonymous/demo-visitor daily API budget cap in USD (default: `0.01`) |
+| `HEVY_LABS_GLOBAL_DAILY_CAP_USD` | Optional | Global daily circuit breaker across all users in USD (default: `5.00`) |
 | `HEVY_OAUTH_SCOPES` | Optional | Space-separated OAuth scopes (default: `read-workout read-routine`; add `write-routine` for two-way routine push) |
 | `APP_URL` | Optional | Canonical origin (e.g. `https://your-app.vercel.app`); inferred from request URL when unset |
 | `HEVY_WEBHOOK_SECRET` | Optional | Shared secret checked in constant time on `POST /api/hevy/webhook` (`Authorization: Bearer` or `x-hevy-webhook-secret`) |

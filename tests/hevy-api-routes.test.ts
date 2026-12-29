@@ -7,10 +7,20 @@ import {
 } from '@/lib/hevy/exercise-stats';
 import type { HevyServerContext } from '@/lib/hevy/server';
 import type { HevyClient } from '@/lib/hevy/client';
+import type { OAuthSession } from '@/lib/auth/session';
+import { resetOsmCacheForTests } from '@/lib/quota/osmCache';
+import { resetMemoryQuotaStoreForTests } from '@/lib/quota/store';
 
-const { getHevyContextMock, writeOAuthSessionMock } = vi.hoisted(() => ({
+const {
+  getHevyContextMock,
+  writeOAuthSessionMock,
+  isDemoModeEnabledMock,
+  readOAuthSessionMock,
+} = vi.hoisted(() => ({
   getHevyContextMock: vi.fn<() => Promise<HevyServerContext>>(),
   writeOAuthSessionMock: vi.fn(),
+  isDemoModeEnabledMock: vi.fn<() => Promise<boolean>>(),
+  readOAuthSessionMock: vi.fn<() => Promise<OAuthSession | null>>(),
 }));
 
 vi.mock('@/lib/hevy/server', () => ({
@@ -19,6 +29,8 @@ vi.mock('@/lib/hevy/server', () => ({
 
 vi.mock('@/lib/auth/session', () => ({
   writeOAuthSession: writeOAuthSessionMock,
+  isDemoModeEnabled: isDemoModeEnabledMock,
+  readOAuthSession: readOAuthSessionMock,
 }));
 
 import { POST as postRoutine } from '@/app/api/hevy/routines/route';
@@ -26,6 +38,8 @@ import { PUT as putRoutine } from '@/app/api/hevy/routines/[id]/route';
 import { GET as getEvents } from '@/app/api/hevy/events/route';
 import { GET as getWebhook, POST as postWebhook } from '@/app/api/hevy/webhook/route';
 import { GET as getExerciseHistory } from '@/app/api/hevy/exercise-history/[templateId]/route';
+import { GET as getOsmLookup } from '@/app/api/gym/osm-lookup/route';
+import { GET as getUsage } from '@/app/api/usage/route';
 
 function clearWebhookBuffer() {
   const g = globalThis as Record<string, unknown>;
@@ -111,18 +125,30 @@ describe('exercise-stats helpers', () => {
 
 describe('Direct two-way Hevy API routes', () => {
   const originalWebhookSecret = process.env.HEVY_WEBHOOK_SECRET;
+  const originalApiKey = process.env.HEVY_API_KEY;
 
   beforeEach(() => {
     vi.clearAllMocks();
     clearWebhookBuffer();
+    resetMemoryQuotaStoreForTests();
+    resetOsmCacheForTests();
+    isDemoModeEnabledMock.mockResolvedValue(false);
+    readOAuthSessionMock.mockResolvedValue(null);
     delete process.env.HEVY_WEBHOOK_SECRET;
+    delete process.env.HEVY_API_KEY;
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     if (originalWebhookSecret === undefined) {
       delete process.env.HEVY_WEBHOOK_SECRET;
     } else {
       process.env.HEVY_WEBHOOK_SECRET = originalWebhookSecret;
+    }
+    if (originalApiKey === undefined) {
+      delete process.env.HEVY_API_KEY;
+    } else {
+      process.env.HEVY_API_KEY = originalApiKey;
     }
   });
 
@@ -429,6 +455,206 @@ describe('Direct two-way Hevy API routes', () => {
       expect(data.progress.templateId).toBe('tpl-bench-barbell');
       expect(data.progress.bestWeightKg).toBe(95);
       expect(data.history.length).toBeGreaterThan(20);
+    });
+  });
+
+  describe('Per-user rate limiting, spatial OSM caching, and /api/usage', () => {
+    it('attaches quota headers on POST /api/hevy/routines and returns 429 with Retry-After once limit is exceeded', async () => {
+      getHevyContextMock.mockResolvedValue({
+        mode: 'demo',
+        client: null,
+        session: null,
+        refreshedSession: null,
+      });
+
+      for (let i = 0; i < 10; i++) {
+        const res = await postRoutine(
+          new Request('http://localhost/api/hevy/routines', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-forwarded-for': '203.0.113.10',
+            },
+            body: JSON.stringify(VALID_ROUTINE_BODY),
+          }),
+        );
+        expect(res.status).toBe(201);
+        expect(res.headers.get('X-RateLimit-Limit')).toBe('10');
+        expect(res.headers.get('X-RateLimit-Remaining')).toBe(String(9 - i));
+        expect(Number(res.headers.get('X-User-Cost-Usd'))).toBeCloseTo((i + 1) * 0.0001, 6);
+        expect(res.headers.get('X-User-Budget-Remaining-Usd')).toBeTruthy();
+        expect(res.headers.get('X-Quota-Backend')).toBe('memory');
+      }
+
+      const blockedRes = await postRoutine(
+        new Request('http://localhost/api/hevy/routines', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-forwarded-for': '203.0.113.10',
+          },
+          body: JSON.stringify(VALID_ROUTINE_BODY),
+        }),
+      );
+      expect(blockedRes.status).toBe(429);
+      expect(blockedRes.headers.get('X-RateLimit-Limit')).toBe('10');
+      expect(blockedRes.headers.get('X-RateLimit-Remaining')).toBe('0');
+      expect(Number(blockedRes.headers.get('Retry-After'))).toBeGreaterThanOrEqual(1);
+      const blockedBody = await blockedRes.json();
+      expect(blockedBody.ok).toBe(false);
+      expect(blockedBody.code).toBe('rate_limit');
+    });
+
+    it('caches valid Overpass responses across nearby coordinates (~50m apart) with zero second fetch', async () => {
+      const overpassPayload = {
+        version: 0.6,
+        generator: 'Overpass API',
+        elements: [
+          {
+            type: 'way',
+            id: 424242,
+            tags: { name: 'Foundry Spatial Gym', leisure: 'fitness_centre' },
+            geometry: [
+              { lat: 51.5156, lon: -0.0921 },
+              { lat: 51.5156, lon: -0.0919 },
+              { lat: 51.5158, lon: -0.0919 },
+              { lat: 51.5158, lon: -0.0921 },
+              { lat: 51.5156, lon: -0.0921 },
+            ],
+          },
+        ],
+      };
+
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+        new Response(JSON.stringify(overpassPayload), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+
+      // First call: (51.5156, -0.0921) -> grid cell (51.516, -0.092, 350) -> cache MISS
+      const firstRes = await getOsmLookup(
+        new Request(
+          'http://localhost/api/gym/osm-lookup?lat=51.5156&lng=-0.0921&radius=350',
+          { headers: { 'x-forwarded-for': '198.51.100.7' } },
+        ),
+      );
+      expect(firstRes.status).toBe(200);
+      expect(firstRes.headers.get('X-OSM-Cache')).toBe('MISS');
+      expect(firstRes.headers.get('X-RateLimit-Limit')).toBe('6');
+      expect(firstRes.headers.get('X-User-Cost-Usd')).toBe('0.000250');
+      const firstData = await firstRes.json();
+      expect(firstData.ok).toBe(true);
+      expect(firstData.source).toBe('overpass');
+      expect(firstData.cached).toBe(false);
+      expect(firstData.elements).toHaveLength(1);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+      // Second call: ~49m away at (51.5160, -0.0918) in the same 0.001 deg cell -> cache HIT, zero second fetch
+      const secondRes = await getOsmLookup(
+        new Request(
+          'http://localhost/api/gym/osm-lookup?lat=51.5160&lng=-0.0918&radius=350',
+          { headers: { 'x-forwarded-for': '198.51.100.7' } },
+        ),
+      );
+      expect(secondRes.status).toBe(200);
+      expect(secondRes.headers.get('X-OSM-Cache')).toBe('HIT');
+      expect(secondRes.headers.get('X-RateLimit-Limit')).toBe('30');
+      expect(secondRes.headers.get('X-User-Cost-Usd')).toBe('0.000260');
+      const secondData = await secondRes.json();
+      expect(secondData.ok).toBe(true);
+      expect(secondData.source).toBe('overpass');
+      expect(secondData.cached).toBe(true);
+      expect(secondData.elements).toHaveLength(1);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('GET /api/usage returns live per-user cost, rate-limit buckets, OSM cache stats, and publicDataOnly: true', async () => {
+      isDemoModeEnabledMock.mockResolvedValue(true);
+      getHevyContextMock.mockResolvedValue({
+        mode: 'demo',
+        client: null,
+        session: null,
+        refreshedSession: null,
+      });
+
+      const overpassPayload = {
+        elements: [
+          {
+            type: 'way',
+            id: 9090,
+            tags: { name: 'Shoreditch Barbell', leisure: 'fitness_centre' },
+            geometry: [
+              { lat: 51.5229, lon: -0.0856 },
+              { lat: 51.5229, lon: -0.0854 },
+              { lat: 51.5231, lon: -0.0854 },
+              { lat: 51.5231, lon: -0.0856 },
+            ],
+          },
+        ],
+      };
+
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+        new Response(JSON.stringify(overpassPayload), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+
+      const clientHeaders = { 'x-forwarded-for': '192.0.2.55' };
+
+      await postRoutine(
+        new Request('http://localhost/api/hevy/routines', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...clientHeaders },
+          body: JSON.stringify(VALID_ROUTINE_BODY),
+        }),
+      );
+
+      await getOsmLookup(
+        new Request(
+          'http://localhost/api/gym/osm-lookup?lat=51.5229&lng=-0.0856&radius=350',
+          { headers: clientHeaders },
+        ),
+      );
+      await getOsmLookup(
+        new Request(
+          'http://localhost/api/gym/osm-lookup?lat=51.5231&lng=-0.0858&radius=350',
+          { headers: clientHeaders },
+        ),
+      );
+
+      const usageRes = await getUsage(
+        new Request('http://localhost/api/usage', { headers: clientHeaders }),
+      );
+      expect(usageRes.status).toBe(200);
+      expect(usageRes.headers.get('Cache-Control')).toBe('no-store');
+
+      const usage = await usageRes.json();
+      expect(usage.ok).toBe(true);
+      expect(usage.mode).toBe('demo');
+      expect(usage.publicDataOnly).toBe(true);
+      // 100 (routine write) + 250 (osm miss) + 10 (osm cache hit) = 360 micro-USD
+      expect(usage.userDailyMicroUsd).toBe(360);
+      expect(usage.globalDailyMicroUsd).toBe(360);
+      expect(usage.osmCache).toEqual({ hits: 1, misses: 1, entries: 1 });
+      expect(Array.isArray(usage.clientZeroCostOperations)).toBe(true);
+      expect(usage.clientZeroCostOperations.length).toBeGreaterThan(0);
+
+      const routineOp = usage.operations.find(
+        (op: { operation: string }) => op.operation === 'hevy_routine_write',
+      );
+      expect(routineOp).toMatchObject({ used: 1, limit: 10, remaining: 9 });
+
+      const osmMissOp = usage.operations.find(
+        (op: { operation: string }) => op.operation === 'osm_overpass_lookup',
+      );
+      expect(osmMissOp).toMatchObject({ used: 1, limit: 6, remaining: 5 });
+
+      const osmHitOp = usage.operations.find(
+        (op: { operation: string }) => op.operation === 'osm_overpass_cache_hit',
+      );
+      expect(osmHitOp).toMatchObject({ used: 1, limit: 30, remaining: 29 });
     });
   });
 });
