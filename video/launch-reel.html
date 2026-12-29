@@ -1121,52 +1121,74 @@
         const slideY = opts.slideY || 0;
 
         ctx.save();
+        const padX = opts.accentBar ? 14 : 12;
+        let finalW = w;
+        if (!opts.fixedWidth) {
+          let measured = w;
+          if (opts.eyebrow) {
+            ctx.font = `700 10px ${FONT_MONO}`;
+            measured = Math.max(measured, padX + ctx.measureText(opts.eyebrow).width + 16);
+          }
+          if (opts.title) {
+            ctx.font = `700 ${opts.titleSize || 15}px ${FONT_SANS}`;
+            measured = Math.max(measured, padX + ctx.measureText(opts.title).width + 16);
+          }
+          if (opts.subtitle) {
+            ctx.font = `500 11.5px ${FONT_MONO}`;
+            measured = Math.max(measured, padX + ctx.measureText(opts.subtitle).width + 16);
+          }
+          const maxAllowed = opts.maxWidth || (w + 130);
+          finalW = Math.min(Math.ceil(measured), maxAllowed);
+        }
+
+        const finalH = opts.eyebrow && opts.subtitle ? Math.max(h, 66) : h;
+
         ctx.globalAlpha = alpha;
-        ctx.translate(x + w * 0.5, y + h * 0.5 + slideY);
+        ctx.translate(x + finalW * 0.5, y + finalH * 0.5 + slideY);
         ctx.scale(scale, scale);
-        ctx.translate(-w * 0.5, -h * 0.5);
+        ctx.translate(-finalW * 0.5, -finalH * 0.5);
 
         // Shadow
         ctx.fillStyle = theme.cardShadow;
-        roundRectPath(ctx, 2, 5, w, h, theme.radius);
+        roundRectPath(ctx, 2, 5, finalW, finalH, theme.radius);
         ctx.fill();
 
         // Card fill
         ctx.fillStyle = opts.bg || theme.cardBg;
-        roundRectPath(ctx, 0, 0, w, h, theme.radius);
+        roundRectPath(ctx, 0, 0, finalW, finalH, theme.radius);
         ctx.fill();
 
         // Left architectural accent bar
         if (opts.accentBar) {
           ctx.fillStyle = opts.accentBar;
-          ctx.fillRect(0, 0, 4, h);
+          ctx.fillRect(0, 0, 4, finalH);
         }
 
         // Border
         ctx.strokeStyle = opts.border || theme.cardBorder;
         ctx.lineWidth = 1.25;
-        roundRectPath(ctx, 0, 0, w, h, theme.radius);
+        roundRectPath(ctx, 0, 0, finalW, finalH, theme.radius);
         ctx.stroke();
 
-        // Content
-        const padX = opts.accentBar ? 14 : 12;
+        // Content (maxTextW guarantees zero right-edge overflow at any aspect ratio)
+        const maxTextW = Math.max(40, finalW - padX - 12);
         ctx.textAlign = 'left';
         ctx.textBaseline = 'top';
 
         if (opts.eyebrow) {
           ctx.fillStyle = opts.eyebrowColor || theme.accentPrimary;
           ctx.font = `700 10px ${FONT_MONO}`;
-          ctx.fillText(opts.eyebrow, padX, 10);
+          ctx.fillText(opts.eyebrow, padX, 10, maxTextW);
         }
         if (opts.title) {
           ctx.fillStyle = opts.titleColor || theme.inkPrimary;
           ctx.font = `700 ${opts.titleSize || 15}px ${FONT_SANS}`;
-          ctx.fillText(opts.title, padX, opts.eyebrow ? 25 : 12);
+          ctx.fillText(opts.title, padX, opts.eyebrow ? 25 : 12, maxTextW);
         }
         if (opts.subtitle) {
           ctx.fillStyle = opts.subtitleColor || theme.inkSecondary;
           ctx.font = `500 11.5px ${FONT_MONO}`;
-          ctx.fillText(opts.subtitle, padX, opts.eyebrow ? 46 : 34);
+          ctx.fillText(opts.subtitle, padX, opts.eyebrow ? 46 : 34, maxTextW);
         }
         ctx.restore();
       }
@@ -1351,8 +1373,9 @@
         });
 
         // Focal Rack #1 callout lands after zoom
-        const cardW = 314;
+        const cardW = 336;
         drawCalloutCard(ctx, vp.x + vp.w - cardW - 22, vp.y + vp.h - 94, cardW, 74, theme, {
+          fixedWidth: true,
           alpha: clamp(seg(localT, 1.52, 1.82), 0, 1),
           scale: lerp(0.92, 1.0, c2),
           eyebrow: 'OAK PLATFORM RACK #1 · STATION TELEMETRY',
@@ -1525,8 +1548,8 @@
         ctx.strokeRect(sx, sy, sw, sh);
         ctx.fillStyle = '#FFF8E4';
         ctx.font = `700 10px ${FONT_MONO}`;
-        ctx.textAlign = 'left';
-        ctx.fillText('CEDAR SAUNA · 90°C', sx + 50, sy + 30);
+        ctx.textAlign = 'right';
+        ctx.fillText('CEDAR SAUNA · 90°C', sx + sw - 14, sy + 30);
 
         // Cold Plunge & Steam Room
         ctx.fillStyle = sampleRamp(OCEAN_RAMP, 0.85, 0.9);
@@ -1726,9 +1749,9 @@
         const walkedMeters = Math.round(lerp(42, 141, elevProg));
         const floorsClimbed = elevProg > 0.58 ? 2 : 1;
 
-        const ew = Math.min(392, vp.w - 44);
-        const eh = 114;
-        const ex = vp.x + 22;
+        const ew = Math.min(368, vp.w - 44);
+        const eh = 112;
+        const ex = vp.x + vp.w - ew - 22;
         const ey = vp.y + vp.h - eh - 20;
 
         ctx.save();
@@ -1744,7 +1767,7 @@
         ctx.fillStyle = theme.accentPrimary;
         ctx.font = `700 9.5px ${FONT_MONO}`;
         ctx.textAlign = 'left';
-        ctx.fillText('MULTI-FLOOR ELEVATION PROFILE', ex + 14, ey + 18);
+        ctx.fillText('ELEVATION PROFILE', ex + 14, ey + 18);
 
         ctx.fillStyle = theme.inkPrimary;
         ctx.font = `700 13px ${FONT_MONO}`;
@@ -2218,7 +2241,7 @@
           // Cross-Floor Superset Risk Tether
           const supP = easeOutQuart(seg(localT, 1.1, 1.8));
           if (supP > 0.01) {
-            drawPolylineProgress(ctx, [[110, 142], [438, 66], [738, 122]], supP, {
+            drawPolylineProgress(ctx, [[110, 142], [524, 38], [738, 122]], supP, {
               color: theme.accentCoral,
               width: 2.6,
               dash: [8, 5],
@@ -2226,13 +2249,13 @@
             });
             if (supP > 0.6) {
               ctx.fillStyle = theme.accentCoral;
-              roundRectPath(ctx, 336, 46, 204, 24, 2);
+              roundRectPath(ctx, 418, 26, 212, 24, 2);
               ctx.fill();
               ctx.fillStyle = '#FFF8E4';
               ctx.font = `700 9.5px ${FONT_MONO}`;
               ctx.textAlign = 'center';
               ctx.textBaseline = 'middle';
-              ctx.fillText('CROSS-FLOOR SUPERSET RISK · 38m', 438, 58);
+              ctx.fillText('CROSS-FLOOR SUPERSET RISK · 38m', 524, 38);
             }
           }
 
@@ -2496,6 +2519,7 @@
 
         // Economics & Public Data Guardrails Card
         drawCalloutCard(ctx, rx, vp.y + 44, rw, 134, theme, {
+          fixedWidth: true,
           alpha: c2,
           slideY: (1 - c2) * 14,
           eyebrow: 'PUBLIC DATA ONLY · ZERO PAID MAP APIS',
