@@ -406,6 +406,30 @@ function drawDraftingDesk(
   ctx.fillRect(0, 0, viewW, viewH);
 }
 
+function truncateCanvasText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+): string {
+  if (maxWidth <= 0) return '';
+  if (ctx.measureText(text).width <= maxWidth) return text;
+  const ellipsis = '…';
+  const ellipsisW = ctx.measureText(ellipsis).width;
+  if (ellipsisW >= maxWidth) return '';
+  let lo = 0;
+  let hi = text.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    const candidate = text.slice(0, mid).trimEnd() + ellipsis;
+    if (ctx.measureText(candidate).width <= maxWidth) {
+      lo = mid;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return lo > 0 ? text.slice(0, lo).trimEnd() + ellipsis : '';
+}
+
 function drawPresentationSheet(
   ctx: CanvasRenderingContext2D,
   sheetX: number,
@@ -481,26 +505,49 @@ function drawPresentationSheet(
   ctx.lineTo(sheetX + sheetW - inset - tick * 0.4, midY);
   ctx.stroke();
 
-  // Bottom-left understated architectural title block
+  // Compute bottom-right calibrated architectural scale bar geometry first so title block never collides
   const footerY = sheetY + sheetH - inset - 8;
   const titleSize = Math.max(8, Math.min(11, sheetW * 0.013));
-  ctx.font = `700 ${titleSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
-  ctx.fillStyle = palette.inkPrimary;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'bottom';
-  ctx.fillText(meta.title.toUpperCase(), sheetX + inset + 10, footerY);
-
   const subSize = Math.max(7, titleSize - 1.5);
-  ctx.font = `500 ${subSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
-  ctx.fillStyle = palette.inkMuted;
-  const titleW = ctx.measureText(meta.title.toUpperCase()).width;
-  ctx.fillText(`  ·  ${meta.subtitle.toUpperCase()}`, sheetX + inset + 12 + titleW, footerY);
-
-  // Bottom-right calibrated architectural scale bar (0 — 5m — 10m) + North arrow
   const tenMetersPx = clamp((10 / METERS_PER_TILE) * meta.tilePx, 48, Math.max(60, sheetW * 0.24));
   const barRight = sheetX + sheetW - inset - 34;
   const barLeft = barRight - tenMetersPx;
   const barY = footerY - 3;
+
+  // Bottom-left architectural title + right-aligned city string cleanly left of scale bar (>= 18px gap)
+  const leftX = sheetX + inset + 10;
+  const rightLimit = barLeft - 18;
+  const minGap = 18;
+  const titleFont = `700 ${titleSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  const subFont = `500 ${subSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  const titleUpper = meta.title.toUpperCase();
+  const subUpper = meta.subtitle.trim().toUpperCase();
+  const availableW = Math.max(0, rightLimit - leftX);
+
+  ctx.textBaseline = 'bottom';
+
+  ctx.font = subFont;
+  const subW = subUpper ? ctx.measureText(subUpper).width : 0;
+
+  if (subUpper && availableW >= subW + minGap + 48) {
+    const maxTitleW = availableW - subW - minGap;
+    ctx.font = titleFont;
+    const fittedTitle = truncateCanvasText(ctx, titleUpper, maxTitleW);
+    ctx.fillStyle = palette.inkPrimary;
+    ctx.textAlign = 'left';
+    ctx.fillText(fittedTitle, leftX, footerY);
+
+    ctx.font = subFont;
+    ctx.fillStyle = palette.inkMuted;
+    ctx.textAlign = 'right';
+    ctx.fillText(subUpper, rightLimit, footerY);
+  } else if (availableW > 24) {
+    ctx.font = titleFont;
+    const fittedTitle = truncateCanvasText(ctx, titleUpper, availableW);
+    ctx.fillStyle = palette.inkPrimary;
+    ctx.textAlign = 'left';
+    ctx.fillText(fittedTitle, leftX, footerY);
+  }
 
   ctx.strokeStyle = palette.inkPrimary;
   ctx.lineWidth = 1;
@@ -1161,13 +1208,13 @@ function drawFloors(
     ctx.lineTo(vx, vy + vh);
     ctx.stroke();
 
-    if (vw > 55 && vh > 30) {
+    if (tilePx >= 18 && vw > 64 && vh > 30) {
       const fSize = clamp(tilePx * 0.24, 7, 10);
       ctx.font = `600 ${fSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
       ctx.fillStyle = palette.inkMuted;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('OPEN TO BELOW', vx + vw * 0.5, vy + vh * 0.5);
+      ctx.fillText('OPEN TO BELOW', vx + vw * 0.5, vy + vh * 0.5, vw - 8);
     }
   }
 
@@ -1263,8 +1310,9 @@ function drawRoomLabels(
   level: GymLevel,
   transform: SingleLevelTransform,
   palette: TopDownPalette,
+  compact: boolean,
 ): void {
-  if (!level.rooms || level.rooms.length === 0) return;
+  if (compact || !level.rooms || level.rooms.length === 0) return;
   const { originX, originY, tilePx } = transform;
   const fontSize = clamp(tilePx * 0.25, 7, 11);
 
@@ -1277,7 +1325,7 @@ function drawRoomLabels(
   for (const room of level.rooms) {
     const rx = originX + room.x * tilePx + Math.max(4, tilePx * 0.16);
     const ry = originY + room.y * tilePx + Math.max(4, tilePx * 0.14);
-    const maxW = room.width * tilePx - tilePx * 0.3;
+    const maxW = room.width * tilePx - tilePx * 0.32;
     if (maxW < 28) continue;
     ctx.fillText(room.name.toUpperCase(), rx, ry, maxW);
   }
@@ -1291,6 +1339,7 @@ function drawHeatmapBlooms(
   metric: HeatmapMetric,
   transform: SingleLevelTransform,
   palette: TopDownPalette,
+  greyscale: boolean,
 ): void {
   if (metric === 'off') return;
   const { originX, originY, tilePx } = transform;
@@ -1314,8 +1363,8 @@ function drawHeatmapBlooms(
     const midT = clamp(0.32 + intensity * 0.42, 0, 1);
     const outerT = clamp(0.18 + intensity * 0.22, 0, 1);
 
-    const coreAlpha = palette.theme === 'blueprint' ? 0.48 + intensity * 0.32 : 0.38 + intensity * 0.28;
-    const midAlpha = palette.theme === 'blueprint' ? 0.28 + intensity * 0.22 : 0.22 + intensity * 0.18;
+    const coreAlpha = palette.theme === 'blueprint' ? 0.48 + intensity * 0.32 : 0.42 + intensity * 0.3;
+    const midAlpha = palette.theme === 'blueprint' ? 0.28 + intensity * 0.22 : 0.25 + intensity * 0.2;
 
     grad.addColorStop(0, sampleSolarDistanceRgba(coreT, coreAlpha));
     grad.addColorStop(0.42, sampleSolarDistanceRgba(midT, midAlpha));
@@ -1326,6 +1375,39 @@ function drawHeatmapBlooms(
     ctx.beginPath();
     ctx.arc(cx, cy, radius, 0, Math.PI * 2);
     ctx.fill();
+
+    // Boost tonal density & draw crisp topographic heat contours in greyscale mode
+    if (greyscale && intensity > 0.35) {
+      const toneGrad = ctx.createRadialGradient(cx, cy, tilePx * 0.06, cx, cy, tilePx * (0.85 + intensity * 0.55));
+      toneGrad.addColorStop(0, withAlpha(palette.inkPrimary, 0.16 + intensity * 0.22));
+      toneGrad.addColorStop(0.55, withAlpha(palette.inkPrimary, 0.08 + intensity * 0.1));
+      toneGrad.addColorStop(1, withAlpha(palette.inkPrimary, 0));
+      ctx.fillStyle = toneGrad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, tilePx * (0.85 + intensity * 0.55), 0, Math.PI * 2);
+      ctx.fill();
+
+      const outerContourR = tilePx * (0.64 + intensity * 0.38);
+      ctx.save();
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.strokeStyle = withAlpha(palette.inkPrimary, 0.42 + intensity * 0.34);
+      ctx.lineWidth = Math.max(1.1, tilePx * 0.042);
+      ctx.setLineDash([Math.max(3, tilePx * 0.12), Math.max(2.5, tilePx * 0.09)]);
+      ctx.beginPath();
+      ctx.arc(cx, cy, outerContourR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      if (intensity > 0.65) {
+        const innerContourR = tilePx * (0.44 + intensity * 0.18);
+        ctx.strokeStyle = withAlpha(palette.inkPrimary, 0.64 + intensity * 0.24);
+        ctx.lineWidth = Math.max(1.3, tilePx * 0.048);
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.arc(cx, cy, innerContourR, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
   }
 
   ctx.restore();
@@ -1659,12 +1741,75 @@ function drawDoorSymbol(
   }
 }
 
+function drawCompactConnector(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  kind: GymLevelConnector['kind'],
+  palette: TopDownPalette,
+): void {
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, w, h);
+  ctx.clip();
+
+  const lw = Math.max(0.75, Math.min(w, h) * 0.06);
+  ctx.fillStyle = kind === 'stairs' ? palette.stairFill : palette.elevatorCab;
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = palette.wallStroke;
+  ctx.lineWidth = lw;
+  ctx.strokeRect(x + lw * 0.5, y + lw * 0.5, Math.max(0, w - lw), Math.max(0, h - lw));
+
+  if (kind === 'stairs') {
+    ctx.strokeStyle = withAlpha(palette.stairTread, 0.55);
+    ctx.lineWidth = 0.65;
+    for (let i = 1; i <= 3; i++) {
+      const ty = y + (h * i) / 4;
+      ctx.beginPath();
+      ctx.moveTo(x + 1, ty);
+      ctx.lineTo(x + w - 1, ty);
+      ctx.stroke();
+    }
+  } else {
+    ctx.strokeStyle = withAlpha(palette.elevatorCross, 0.55);
+    ctx.lineWidth = 0.65;
+    ctx.beginPath();
+    ctx.moveTo(x + 1.5, y + 1.5);
+    ctx.lineTo(x + w - 1.5, y + h - 1.5);
+    ctx.moveTo(x + w - 1.5, y + 1.5);
+    ctx.lineTo(x + 1.5, y + h - 1.5);
+    ctx.stroke();
+  }
+
+  const label = kind === 'stairs' ? 'ST' : 'EL';
+  const fontSize = clamp(Math.min(w, h) * 0.44, 5.5, 8.5);
+  ctx.font = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  const badgeW = Math.min(w - 2, ctx.measureText(label).width + 4);
+  const badgeH = Math.min(h - 2, fontSize + 2.5);
+  const cx = x + w * 0.5;
+  const cy = y + h * 0.5;
+
+  if (badgeW > 6 && badgeH > 6) {
+    ctx.fillStyle = palette.transferBadgeBg;
+    ctx.fillRect(cx - badgeW * 0.5, cy - badgeH * 0.5, badgeW, badgeH);
+    ctx.fillStyle = palette.transferBadgeText;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, cx, cy + 0.5, Math.max(4, badgeW - 2));
+  }
+
+  ctx.restore();
+}
+
 function drawConnectors(
   ctx: CanvasRenderingContext2D,
   gym: GymSpec,
   level: GymLevel,
   transform: SingleLevelTransform,
   palette: TopDownPalette,
+  compact: boolean,
 ): void {
   const connectors: readonly GymLevelConnector[] = level.connectors ?? [];
   if (connectors.length === 0) return;
@@ -1677,6 +1822,11 @@ function drawConnectors(
     const y = originY + conn.y * tilePx + tilePx * 0.04;
     const w = (conn.width ?? 1) * tilePx - tilePx * 0.08;
     const h = (conn.height ?? 1) * tilePx - tilePx * 0.08;
+
+    if (compact) {
+      drawCompactConnector(ctx, x, y, w, h, conn.kind, palette);
+      continue;
+    }
 
     const targets = conn.connectsLevels
       .map((id) => levelsById.get(id))
@@ -2234,18 +2384,38 @@ function drawMuscleTerritoryTags(
   territories: MuscleTerritoryOverlay,
   transform: SingleLevelTransform,
   palette: TopDownPalette,
+  compact: boolean,
 ): void {
+  if (compact) return;
   const { originX, originY, tilePx } = transform;
-  const fontSize = clamp(tilePx * 0.21, 7, 9.5);
+  const fontSize = clamp(tilePx * 0.19, 7.5, 9);
+  const tagH = fontSize + 3;
+
+  ctx.save();
+  ctx.font = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
 
   for (const station of level.stations) {
     const entry = territories[station.id];
     if (!entry || entry.sets <= 0) continue;
     const style = getMuscleTerritoryStyle(entry.muscleGroup, palette.theme);
     const cx = originX + (station.x + 0.5) * tilePx;
-    const cy = originY + (station.y + 0.94) * tilePx;
-    drawPillBadge(ctx, cx, cy, style.shortLabel, style.badgeBg, style.badgeText, style.stroke, fontSize);
+    const tagBottom = originY + (station.y + 1) * tilePx;
+    const tagTop = tagBottom - tagH;
+    const maxW = Math.max(tilePx * 0.92, 26);
+    const textW = Math.min(ctx.measureText(style.shortLabel).width, maxW - 6);
+    const tagW = textW + 6;
+
+    ctx.fillStyle = style.badgeBg;
+    ctx.fillRect(cx - tagW * 0.5, tagTop, tagW, tagH);
+    ctx.strokeStyle = style.stroke;
+    ctx.lineWidth = 0.85;
+    ctx.strokeRect(cx - tagW * 0.5, tagTop, tagW, tagH);
+    ctx.fillStyle = style.badgeText;
+    ctx.fillText(style.shortLabel, cx, tagTop + tagH * 0.5 + 0.5, maxW - 5);
   }
+  ctx.restore();
 }
 
 function drawDesirePathFlowRibbons(
@@ -2254,6 +2424,7 @@ function drawDesirePathFlowRibbons(
   ribbons: readonly DesirePathFlowRibbon[],
   transform: SingleLevelTransform,
   palette: TopDownPalette,
+  compact: boolean,
 ): void {
   if (ribbons.length === 0) return;
   const { originX, originY, tilePx } = transform;
@@ -2266,14 +2437,22 @@ function drawDesirePathFlowRibbons(
     .filter((r) => r.occurrences > 0)
     .sort((a, b) => a.occurrences - b.occurrences);
 
+  let topCallout: {
+    x: number;
+    y: number;
+    occurrences: number;
+    colors: ReturnType<typeof sampleFlowRibbonColors>;
+  } | null = null;
+
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  ordered.forEach((ribbon, idx) => {
+  for (let idx = 0; idx < ordered.length; idx++) {
+    const ribbon = ordered[idx];
     const fromSt = stationById.get(ribbon.fromStationId);
     const toSt = stationById.get(ribbon.toStationId);
-    if (!fromSt && !toSt) return;
+    if (!fromSt && !toSt) continue;
 
     const { weight, strokeWidth, glowWidth } = computeFlowRibbonMetrics(
       ribbon.occurrences,
@@ -2294,13 +2473,13 @@ function drawDesirePathFlowRibbons(
       y2 = originY + (toSt.y + 0.5) * tilePx;
     } else if (firstConnector) {
       const anchor = fromSt ?? toSt;
-      if (!anchor) return;
+      if (!anchor) continue;
       x1 = originX + (anchor.x + 0.5) * tilePx;
       y1 = originY + (anchor.y + 0.5) * tilePx;
       x2 = originX + (firstConnector.x + 0.5) * tilePx;
       y2 = originY + (firstConnector.y + 0.5) * tilePx;
     } else {
-      return;
+      continue;
     }
 
     const dx = x2 - x1;
@@ -2328,29 +2507,62 @@ function drawDesirePathFlowRibbons(
     ctx.stroke();
 
     // Anchor terminals
-    const dotR = Math.max(2, strokeWidth * 0.52);
+    const dotR = Math.max(1.8, strokeWidth * 0.48);
     ctx.fillStyle = colors.core;
     ctx.beginPath();
     ctx.arc(x1, y1, dotR, 0, Math.PI * 2);
     ctx.arc(x2, y2, dotR, 0, Math.PI * 2);
     ctx.fill();
 
-    // Compact occurrence count tag on prominent desire paths
-    if (weight >= 0.5 && dist > tilePx * 1.4) {
-      const mx = 0.25 * x1 + 0.5 * cpx + 0.25 * x2;
-      const my = 0.25 * y1 + 0.5 * cpy + 0.25 * y2;
-      drawPillBadge(
-        ctx,
-        mx,
-        my,
-        `×${ribbon.occurrences}`,
-        colors.badgeBg,
-        colors.badgeText,
-        colors.core,
-        clamp(tilePx * 0.21, 7.5, 9.5),
-      );
+    // Subtle directional midpoint chevron along tangent (replaces cluttered pill boxes)
+    const mx = 0.25 * x1 + 0.5 * cpx + 0.25 * x2;
+    const my = 0.25 * y1 + 0.5 * cpy + 0.25 * y2;
+    const ux = dx / dist;
+    const uy = dy / dist;
+    const nx = -uy;
+    const ny = ux;
+
+    if (dist > tilePx * 1.1) {
+      const chevLen = clamp(strokeWidth * 1.25, 3, 6.5);
+      const chevSpread = chevLen * 0.68;
+      ctx.strokeStyle = palette.routeCore;
+      ctx.lineWidth = Math.max(1.1, strokeWidth * 0.36);
+      ctx.beginPath();
+      ctx.moveTo(mx - ux * chevLen + nx * chevSpread, my - uy * chevLen + ny * chevSpread);
+      ctx.lineTo(mx + ux * chevLen * 0.35, my + uy * chevLen * 0.35);
+      ctx.lineTo(mx - ux * chevLen - nx * chevSpread, my - uy * chevLen - ny * chevSpread);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = palette.routeCore;
+      ctx.beginPath();
+      ctx.arc(mx, my, Math.max(1.4, strokeWidth * 0.34), 0, Math.PI * 2);
+      ctx.fill();
     }
-  });
+
+    // Track only the single highest-traffic artery for one uncluttered callout
+    if (!compact && dist > tilePx * 1.4 && (!topCallout || ribbon.occurrences >= topCallout.occurrences)) {
+      const offset = strokeWidth + 9;
+      topCallout = {
+        x: mx + nx * offset * side,
+        y: my + ny * offset * side,
+        occurrences: ribbon.occurrences,
+        colors,
+      };
+    }
+  }
+
+  if (topCallout) {
+    drawPillBadge(
+      ctx,
+      topCallout.x,
+      topCallout.y,
+      `×${topCallout.occurrences}`,
+      topCallout.colors.badgeBg,
+      topCallout.colors.badgeText,
+      topCallout.colors.core,
+      clamp(tilePx * 0.2, 7.5, 9),
+    );
+  }
 
   ctx.restore();
 }
@@ -2441,6 +2653,7 @@ function renderLevelContent(
   }
 
   const floorMatrix = buildFloorMatrix(level);
+  const compact = Boolean(params.allFloors) || transform.tilePx < 18;
   const hasUnderlayImage = Boolean(
     params.underlay?.image && params.underlay.image.complete && params.underlay.image.naturalWidth > 0,
   );
@@ -2453,8 +2666,8 @@ function renderLevelContent(
     drawTracingUnderlayImage(ctx, params.underlay, transform);
   }
 
-  // 3. Understated room labels
-  drawRoomLabels(ctx, level, transform, palette);
+  // 3. Understated room labels (hidden in compact / All Floors miniatures to avoid wall overlap)
+  drawRoomLabels(ctx, level, transform, palette, compact);
 
   // 4. Smooth Solar Distance radial thermal heat blooms beneath equipment
   if (params.showHeatmap && params.projection) {
@@ -2465,6 +2678,7 @@ function renderLevelContent(
       params.heatmapMetric ?? 'tonnage',
       transform,
       palette,
+      Boolean(params.greyscale),
     );
   }
 
@@ -2477,11 +2691,11 @@ function renderLevelContent(
   drawArchitecturalWallsAndDoors(ctx, level, transform, palette);
 
   // 6. Vertical connectors (stairs & elevator shafts)
-  drawConnectors(ctx, params.gym, level, transform, palette);
+  drawConnectors(ctx, params.gym, level, transform, palette, compact);
 
   // 6b. Aggregated Desire-Path Flow Ribbons showing frequent station-to-station arteries
   if (params.flowRibbons && params.flowRibbons.length > 0) {
-    drawDesirePathFlowRibbons(ctx, level, params.flowRibbons, transform, palette);
+    drawDesirePathFlowRibbons(ctx, level, params.flowRibbons, transform, palette, compact);
   }
 
   // 7. Orthographic architectural equipment symbols (all 31 StationKinds)
@@ -2504,9 +2718,9 @@ function renderLevelContent(
     });
   }
 
-  // 7b. Compact Muscle Territory tags above equipment symbols
+  // 7b. Compact Muscle Territory tags tucked along the bottom edge of station tiles
   if (params.showMuscleTerritories && params.muscleTerritories) {
-    drawMuscleTerritoryTags(ctx, level, params.muscleTerritories, transform, palette);
+    drawMuscleTerritoryTags(ctx, level, params.muscleTerritories, transform, palette, compact);
   }
 
   // 8. Peak-hour congestion rings

@@ -22,6 +22,7 @@ import {
   type GymStation,
   type GymWallSegment,
   type RoomKind,
+  type StationKind,
 } from '@/lib/gym/schema';
 
 export interface OverviewPlanPreviewProps {
@@ -38,6 +39,40 @@ const CELL = 44;
 const PAD_X = 28;
 const PAD_Y = 24;
 const COL_LABELS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+const CAD_STATION_SYMBOL: Record<StationKind, string> = {
+  power_rack: 'RACK',
+  bench_press: 'BNCH',
+  incline_bench: 'INC',
+  deadlift_platform: 'DL',
+  smith_machine: 'SMITH',
+  cable_tower: 'CBL',
+  cable_crossover: 'CBL',
+  lat_pulldown: 'LAT',
+  preacher_curl: 'CURL',
+  dumbbell_rack: 'DB',
+  kettlebell_zone: 'KB',
+  pullup_rig: 'RIG',
+  leg_press: 'LEG',
+  rowing_machine: 'ROW',
+  bike_erg: 'BIKE',
+  ski_erg: 'SKI',
+  treadmill: 'TRD',
+  ab_mat: 'MAT',
+  lap_pool: 'POOL',
+  sauna_bench: 'SAUNA',
+  shower_stall: 'SHWR',
+  changing_bench: 'CHNG',
+  turnstile_gate: 'GATE',
+  espresso_bar: 'CAFE',
+  smoothie_bar: 'BAR',
+  locker_bank: 'LOCK',
+  arcade_speaker: 'SPK',
+  front_desk: 'DESK',
+  water_cooler: 'H2O',
+  potted_plant: 'PLNT',
+  mirror_wall: 'MIR',
+};
 
 function formatNumber(value: number): string {
   return new Intl.NumberFormat('en-US').format(value);
@@ -736,7 +771,8 @@ export function OverviewPlanPreview({
 
               const cx = PAD_X + (station.x + 0.5) * CELL;
               const cy = PAD_Y + (station.y + 0.5) * CELL;
-              const boxSize = def.isEquipment ? 24 : 18;
+              const cadSymbol = CAD_STATION_SYMBOL[station.kind];
+              const boxSize = def.isEquipment ? 24 : 21;
               const half = boxSize / 2;
               const label = station.label ?? def.name;
 
@@ -815,11 +851,11 @@ export function OverviewPlanPreview({
                             ? 'var(--ds-text-primary)'
                             : 'var(--ds-text-muted)'
                     }
-                    fontSize={def.isEquipment ? 7 : 6.2}
+                    fontSize={cadSymbol.length >= 5 ? 6 : def.isEquipment ? 7 : 6.4}
                     fontWeight={700}
                     fontFamily="var(--ds-font-mono)"
                   >
-                    {def.shortLabel.slice(0, 5)}
+                    {cadSymbol}
                   </text>
 
                   {/* Hevy telemetry dot */}

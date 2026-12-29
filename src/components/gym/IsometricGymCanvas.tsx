@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Badge, Button } from '@rtkelly-labs/design-system';
+import { Badge } from '@rtkelly-labs/design-system';
 import { Camera, Layers, Orbit, RotateCcw, RotateCw, ZoomIn, ZoomOut } from 'lucide-react';
 import type { GymHevyProjection, HeatmapMetric } from '@/lib/gym/mapper';
 import type { LifterAppearance, SimsStatusReport } from '@/lib/gym/motives';
@@ -55,6 +55,16 @@ export interface IsometricGymCanvasProps {
   ambientNpcsEnabled?: boolean;
   highlightPath?: ReadonlyArray<{ x: number; y: number }>;
   livePulseEnabled?: boolean;
+}
+
+function quietCanvasBtnClass(active: boolean, iconOnly = false): string {
+  return [
+    'inline-flex cursor-pointer items-center justify-center gap-1 border font-mono text-xs uppercase tracking-wider transition-colors',
+    iconOnly ? 'px-2 py-1' : 'px-2.5 py-1',
+    active
+      ? 'border-edge-strong bg-accent-primary font-semibold text-content-inverse'
+      : 'border-edge-default bg-surface-base text-content-secondary hover:border-edge-strong hover:text-content-primary',
+  ].join(' ');
 }
 
 export function IsometricGymCanvas({
@@ -387,115 +397,120 @@ export function IsometricGymCanvas({
 
   return (
     <div className="flex flex-col border-2 border-edge-strong bg-surface-base">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-edge-strong bg-surface-raised px-3 py-2">
-        <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
-          <Badge accent="primary">
-            {direction === 'club' && !explodedSlices ? 'CLUB SIM' : 'VOXEL STACK'} · {scene.levelCode}
-          </Badge>
-          <span className="text-content-muted">
-            {scene.grid.width}×{scene.grid.height} · Q/E turn · Shift+drag orbit
-          </span>
-          {hoveredTile && (
-            <span className="text-content-primary">
-              [{hoveredTile.x}, {hoveredTile.y}]
-              {hoveredStation ? ` · ${hoveredStation.label ?? hoveredStation.kind}` : ''}
-              {hoveredStats && hoveredStats.visits > 0
-                ? ` · ${hoveredStats.visits} visits · ${hoveredStats.tonnageKg.toLocaleString('en-US')} kg`
-                : ''}
+      <div className="flex flex-col gap-1.5 border-b-2 border-edge-strong bg-surface-raised px-2.5 py-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
+            <Badge accent="primary">
+              {direction === 'club' && !explodedSlices ? 'CLUB SIM' : 'VOXEL STACK'} · {scene.levelCode}
+            </Badge>
+            <span className="text-content-muted">
+              {scene.grid.width}×{scene.grid.height} · Q/E turn · Shift+drag orbit
             </span>
-          )}
+            {hoveredTile && (
+              <span className="text-content-primary">
+                [{hoveredTile.x}, {hoveredTile.y}]
+                {hoveredStation ? ` · ${hoveredStation.label ?? hoveredStation.kind}` : ''}
+                {hoveredStats && hoveredStats.visits > 0
+                  ? ` · ${hoveredStats.visits} visits · ${hoveredStats.tonnageKg.toLocaleString('en-US')} kg`
+                  : ''}
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1">
+            <button
+              type="button"
+              className={quietCanvasBtnClass(false, true)}
+              onClick={() => snapCameraYaw90(cameraRef.current, -1)}
+              aria-label="Rotate gym 90 degrees left"
+            >
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className={quietCanvasBtnClass(false, true)}
+              onClick={() => snapCameraYaw90(cameraRef.current, 1)}
+              aria-label="Rotate gym 90 degrees right"
+            >
+              <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              aria-pressed={autoRotate}
+              className={quietCanvasBtnClass(autoRotate, true)}
+              onClick={() => setAutoRotate((v) => !v)}
+              aria-label="Toggle auto orbit"
+            >
+              <Orbit className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              aria-pressed={explodedSlices}
+              className={quietCanvasBtnClass(explodedSlices, true)}
+              onClick={() => setExplodedSlices((v) => !v)}
+              aria-label="Toggle exploded voxel slices"
+            >
+              <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className={quietCanvasBtnClass(false, true)}
+              onClick={() => {
+                cameraRef.current.targetZoom = Math.max(0.5, cameraRef.current.targetZoom - 0.35);
+              }}
+              aria-label="Zoom out"
+            >
+              <ZoomOut className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className={quietCanvasBtnClass(false, true)}
+              onClick={() => {
+                cameraRef.current.targetZoom = Math.min(4.2, cameraRef.current.targetZoom + 0.35);
+              }}
+              aria-label="Zoom in"
+            >
+              <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className={quietCanvasBtnClass(false)}
+              onClick={handleExportPng}
+            >
+              <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>PNG</span>
+            </button>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Button
+        <div
+          role="group"
+          aria-label="Art direction"
+          className="flex flex-wrap items-center gap-1 border-t border-edge-subtle pt-1.5"
+        >
+          <span className="mr-1 font-mono text-xs font-bold uppercase text-content-muted">
+            Style
+          </span>
+          {ART_DIRECTIONS.map(({ id, name, description }) => (
+            <button
+              key={id}
+              type="button"
+              title={description}
+              aria-pressed={direction === id}
+              className={quietCanvasBtnClass(direction === id)}
+              onClick={() => setDirection(id)}
+            >
+              {name}
+            </button>
+          ))}
+          <button
             type="button"
-            variant="secondary"
-            size="sm"
-            onClick={() => snapCameraYaw90(cameraRef.current, -1)}
-            aria-label="Rotate gym 90 degrees left"
+            className={quietCanvasBtnClass(false)}
+            onClick={() => setComparison('art')}
           >
-            <RotateCcw className="h-4 w-4" aria-hidden="true" />
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={() => snapCameraYaw90(cameraRef.current, 1)}
-            aria-label="Rotate gym 90 degrees right"
-          >
-            <RotateCw className="h-4 w-4" aria-hidden="true" />
-          </Button>
-          <Button
-            type="button"
-            variant={autoRotate ? 'primary' : 'secondary'}
-            size="sm"
-            onClick={() => setAutoRotate((v) => !v)}
-            aria-label="Toggle auto orbit"
-          >
-            <Orbit className="h-4 w-4" aria-hidden="true" />
-          </Button>
-          <Button
-            type="button"
-            variant={explodedSlices ? 'primary' : 'secondary'}
-            size="sm"
-            onClick={() => setExplodedSlices((v) => !v)}
-            aria-label="Toggle exploded voxel slices"
-          >
-            <Layers className="h-4 w-4" aria-hidden="true" />
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={() => {
-              cameraRef.current.targetZoom = Math.max(0.5, cameraRef.current.targetZoom - 0.35);
-            }}
-            aria-label="Zoom out"
-          >
-            <ZoomOut className="h-4 w-4" aria-hidden="true" />
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={() => {
-              cameraRef.current.targetZoom = Math.min(4.2, cameraRef.current.targetZoom + 0.35);
-            }}
-            aria-label="Zoom in"
-          >
-            <ZoomIn className="h-4 w-4" aria-hidden="true" />
-          </Button>
-          <Button type="button" variant="inverse" size="sm" onClick={handleExportPng}>
-            <Camera className="h-4 w-4" aria-hidden="true" />
-            <span>PNG</span>
-          </Button>
+            Compare
+          </button>
         </div>
-      </div>
-
-      <div
-        role="group"
-        aria-label="Art direction"
-        className="flex flex-wrap items-center gap-1.5 border-b border-edge-strong px-3 py-2"
-      >
-        <span className="mr-1 font-mono text-xs font-bold uppercase text-content-muted">
-          Art direction
-        </span>
-        {ART_DIRECTIONS.map(({ id, name, description }) => (
-          <Button
-            key={id}
-            type="button"
-            size="sm"
-            title={description}
-            aria-pressed={direction === id}
-            variant={direction === id ? 'primary' : 'secondary'}
-            onClick={() => setDirection(id)}
-          >
-            {name}
-          </Button>
-        ))}
-        <Button type="button" size="sm" variant="inverse" onClick={() => setComparison('art')}>
-          Compare
-        </Button>
       </div>
       <dialog
         ref={compareRef}
@@ -513,14 +528,13 @@ export function IsometricGymCanvas({
           <span className="font-mono text-xs font-bold uppercase">
             {compareLight ? 'Choose a lighting recipe' : 'Choose an art direction'}
           </span>
-          <Button
+          <button
             type="button"
-            size="sm"
-            variant="secondary"
+            className={quietCanvasBtnClass(false)}
             onClick={() => compareRef.current?.close()}
           >
             Close
-          </Button>
+          </button>
         </div>
         <div
           className={

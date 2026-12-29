@@ -705,16 +705,20 @@ export function DataAcquisitionPanel({
             </span>
             <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="City coordinate presets">
               {LOCATION_SEED_PRESETS.map((preset) => (
-                <Button
+                <button
                   key={preset.id}
                   type="button"
-                  size="sm"
-                  variant={seedCity === preset.city ? 'primary' : 'secondary'}
+                  aria-pressed={seedCity === preset.city}
                   onClick={() => handleApplyCityPreset(preset)}
+                  className={`inline-flex items-center gap-1 border px-2 py-1 font-mono text-[11px] uppercase tracking-wider transition-colors ${
+                    seedCity === preset.city
+                      ? 'border-edge-strong bg-accent-primary font-semibold text-content-inverse'
+                      : 'border-edge-default bg-surface-base text-content-secondary hover:border-edge-strong hover:text-content-primary'
+                  }`}
                 >
-                  <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+                  <MapPin className="h-3 w-3" aria-hidden="true" />
                   <span>{preset.label}</span>
-                </Button>
+                </button>
               ))}
             </div>
           </div>

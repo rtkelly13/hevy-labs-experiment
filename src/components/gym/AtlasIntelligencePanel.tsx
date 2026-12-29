@@ -9,22 +9,18 @@ import {
   Progress,
   Select,
   SeverityBadge,
-  StatCard,
   useCopyToClipboard,
   useToast,
 } from '@rtkelly-labs/design-system';
 import {
   ArrowRightLeft,
-  Building2,
   Check,
   Clock,
   Compass,
   Filter,
-  Footprints,
   MapPin,
   Send,
   Share2,
-  Sparkles,
 } from 'lucide-react';
 import { STATION_BY_KIND } from '@/lib/gym/catalog';
 import {
@@ -290,6 +286,14 @@ function formatShortDate(iso: string | null): string {
   const parsed = Date.parse(iso);
   if (!Number.isFinite(parsed)) return '—';
   return new Date(parsed).toISOString().slice(0, 10);
+}
+
+function quietToggleButtonClass(isActive: boolean): string {
+  return `inline-flex items-center gap-1.5 px-2 py-1 text-xs font-mono uppercase border transition-colors cursor-pointer ${
+    isActive
+      ? 'bg-accent-primary border-edge-strong text-content-inverse font-semibold'
+      : 'border-edge-default bg-surface-base text-content-secondary hover:text-content-primary hover:border-edge-strong'
+  }`;
 }
 
 export function AtlasIntelligencePanel({
@@ -809,18 +813,18 @@ export function AtlasIntelligencePanel({
                   ? !activeAmenity || activeAmenity === 'All'
                   : activeAmenity === amenity;
               return (
-                <Button
+                <button
                   key={amenity}
                   type="button"
-                  size="sm"
-                  variant={isSelected ? 'primary' : 'secondary'}
+                  aria-pressed={isSelected}
+                  className={quietToggleButtonClass(isSelected)}
                   onClick={() => setAmenity(amenity)}
                 >
-                  <Filter className="h-3.5 w-3.5" aria-hidden="true" />
+                  <Filter className="h-3 w-3 shrink-0" aria-hidden="true" />
                   <span>
                     {amenity} ({amenityCounts[amenity] ?? 0})
                   </span>
-                </Button>
+                </button>
               );
             })}
           </div>
@@ -926,42 +930,50 @@ export function AtlasIntelligencePanel({
             </div>
 
             {/* Ported Walking Efficiency Strip */}
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-              <StatCard
-                title="Ported Walk"
-                value={`${portedPlan.optimization.optimizedMeters}m`}
-                subtitle={`Original: ${portedPlan.optimization.originalMeters}m`}
-                icon={Footprints}
-                accent={portedPlan.optimization.savedMeters > 0 ? 'success' : 'primary'}
-              />
-              <StatCard
-                title="Walk Saved"
-                value={
-                  portedPlan.optimization.savedMeters > 0
+            <div className="grid grid-cols-3 gap-2 border border-edge-default bg-surface-base p-2.5 font-mono">
+              <div className="min-w-0">
+                <div className="truncate text-[10px] uppercase tracking-wider text-content-muted">
+                  Ported Walk
+                </div>
+                <div className="mt-0.5 text-base font-bold tabular-nums text-content-primary">
+                  {portedPlan.optimization.optimizedMeters}m
+                </div>
+                <div className="truncate text-[10px] tabular-nums text-content-muted">
+                  orig {portedPlan.optimization.originalMeters}m
+                </div>
+              </div>
+              <div className="min-w-0 border-l border-edge-subtle pl-2">
+                <div className="truncate text-[10px] uppercase tracking-wider text-content-muted">
+                  Saved
+                </div>
+                <div
+                  className={`mt-0.5 text-base font-bold tabular-nums ${
+                    portedPlan.optimization.savedMeters > 0
+                      ? 'text-intent-success'
+                      : 'text-content-primary'
+                  }`}
+                >
+                  {portedPlan.optimization.savedMeters > 0
                     ? `-${portedPlan.optimization.savedMeters}m`
-                    : '0m'
-                }
-                subtitle={
-                  portedPlan.optimization.savedMeters > 0
-                    ? 'Floor-clustered route'
-                    : 'Already optimal order'
-                }
-                icon={Sparkles}
-                accent={portedPlan.optimization.savedMeters > 0 ? 'success' : 'quiet'}
-              />
-              <StatCard
-                title="Floor Hops"
-                value={String(portedPlan.optimization.optimizedFloorTransitions)}
-                subtitle={
-                  portedPlan.optimization.savedFloorTransitions > 0
-                    ? `-${portedPlan.optimization.savedFloorTransitions} transitions saved`
-                    : `Across ${activeGym.levels.length} floor${activeGym.levels.length === 1 ? '' : 's'}`
-                }
-                icon={Building2}
-                accent={
-                  portedPlan.optimization.savedFloorTransitions > 0 ? 'info' : 'secondary'
-                }
-              />
+                    : '0m'}
+                </div>
+                <div className="truncate text-[10px] text-content-muted">
+                  {portedPlan.optimization.savedMeters > 0 ? 'clustered' : 'optimal'}
+                </div>
+              </div>
+              <div className="min-w-0 border-l border-edge-subtle pl-2">
+                <div className="truncate text-[10px] uppercase tracking-wider text-content-muted">
+                  Floor Hops
+                </div>
+                <div className="mt-0.5 text-base font-bold tabular-nums text-content-primary">
+                  {portedPlan.optimization.optimizedFloorTransitions}
+                </div>
+                <div className="truncate text-[10px] tabular-nums text-content-muted">
+                  {portedPlan.optimization.savedFloorTransitions > 0
+                    ? `-${portedPlan.optimization.savedFloorTransitions} saved`
+                    : `${activeGym.levels.length}F club`}
+                </div>
+              </div>
             </div>
 
             {/* Per-Exercise Direct Matches & Selectable Alternatives */}
@@ -1141,35 +1153,35 @@ export function AtlasIntelligencePanel({
         <div className="mt-3 flex flex-col gap-3 font-mono text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5" role="group" aria-label="Day type">
-              <Button
+              <button
                 type="button"
-                size="sm"
-                variant={dayKind === 'weekday' ? 'primary' : 'secondary'}
+                aria-pressed={dayKind === 'weekday'}
+                className={quietToggleButtonClass(dayKind === 'weekday')}
                 onClick={() => setDayKind('weekday')}
               >
                 WEEKDAY
-              </Button>
-              <Button
+              </button>
+              <button
                 type="button"
-                size="sm"
-                variant={dayKind === 'weekend' ? 'primary' : 'secondary'}
+                aria-pressed={dayKind === 'weekend'}
+                className={quietToggleButtonClass(dayKind === 'weekend')}
                 onClick={() => setDayKind('weekend')}
               >
                 WEEKEND
-              </Button>
+              </button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1">
+            <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Time presets">
               {CONGESTION_PRESETS.map((preset) => (
-                <Button
+                <button
                   key={preset.label}
                   type="button"
-                  size="sm"
-                  variant={selectedHour === preset.hour ? 'primary' : 'secondary'}
+                  aria-pressed={selectedHour === preset.hour}
+                  className={quietToggleButtonClass(selectedHour === preset.hour)}
                   onClick={() => setSelectedHour(preset.hour)}
                 >
                   {preset.label}
-                </Button>
+                </button>
               ))}
             </div>
           </div>
@@ -1248,18 +1260,18 @@ export function AtlasIntelligencePanel({
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {bestWindows.map((win) => (
-                  <Button
+                  <button
                     key={`${win.dayKind}-${win.hour}`}
                     type="button"
-                    size="sm"
-                    variant={selectedHour === win.hour ? 'primary' : 'secondary'}
+                    aria-pressed={selectedHour === win.hour}
+                    className={quietToggleButtonClass(selectedHour === win.hour)}
                     onClick={() => setSelectedHour(win.hour)}
                   >
-                    <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                    <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
                     <span>
                       {win.windowLabel} ({Math.round(win.overallLoad * 100)}%)
                     </span>
-                  </Button>
+                  </button>
                 ))}
               </div>
             </div>

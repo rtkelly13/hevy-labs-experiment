@@ -14,10 +14,6 @@ import {
   Card,
   InlineAction,
   Switch,
-  Tabs,
-  TabsList,
-  TabsPanel,
-  TabsTab,
   useTheme,
   useToast,
 } from '@rtkelly-labs/design-system';
@@ -174,6 +170,26 @@ const HEATMAP_METRIC_OPTIONS: ReadonlyArray<{ id: Exclude<HeatmapMetric, 'off'>;
 ];
 
 const REPLAY_SPEEDS: readonly number[] = [0.5, 1, 2];
+
+const STUDIO_TABS: ReadonlyArray<{ id: StudioTab; label: string }> = [
+  { id: 'plan', label: 'Plan' },
+  { id: 'replay', label: 'Replay' },
+  { id: 'build', label: 'Build' },
+  { id: 'atlas', label: 'Atlas' },
+  { id: 'taxonomy', label: 'Hygiene' },
+];
+
+function togglePillClass(active: boolean, extra?: string): string {
+  return [
+    'inline-flex cursor-pointer items-center gap-1.5 border px-2.5 py-1 font-mono text-xs uppercase tracking-wider transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+    active
+      ? 'border-edge-strong bg-accent-primary font-semibold text-content-inverse'
+      : 'border-edge-default bg-surface-base text-content-secondary hover:border-edge-strong hover:text-content-primary',
+    extra,
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
 
 function occupancyToBand(occupancy: number): CongestionBand {
   if (occupancy >= 0.8) return 'peak';
@@ -1361,20 +1377,44 @@ export function GymWorldStudio({ initialSnapshot, initialParams }: GymWorldStudi
   const selectedStation = selectedEntry?.station ?? null;
   const selectedStats = selectedStation ? projection.byStationId[selectedStation.id] : undefined;
   const activeTheme = activeGym.theme ?? DEFAULT_GYM_THEME;
+  const hasViewportContext = Boolean(
+    pendingWallStart ||
+      (calibrationMode && underlay?.image) ||
+      (traceRoutineMode && activeTab === 'plan') ||
+      activeView === 'cutaway',
+  );
+
+  const handleTabKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
+    let nextIndex: number | null = null;
+    if (event.key === 'ArrowRight') {
+      nextIndex = (currentIndex + 1) % STUDIO_TABS.length;
+    } else if (event.key === 'ArrowLeft') {
+      nextIndex = (currentIndex - 1 + STUDIO_TABS.length) % STUDIO_TABS.length;
+    } else if (event.key === 'Home') {
+      nextIndex = 0;
+    } else if (event.key === 'End') {
+      nextIndex = STUDIO_TABS.length - 1;
+    }
+    if (nextIndex === null) return;
+    event.preventDefault();
+    const nextTab = STUDIO_TABS[nextIndex];
+    setActiveTab(nextTab.id);
+    document.getElementById(`studio-tab-${nextTab.id}`)?.focus();
+  };
 
   return (
-    <div className="flex flex-col gap-5">
-      {/* Compact Top Control Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-2 border-edge-strong bg-surface-raised px-3 py-2.5 font-mono text-xs">
-        <div className="flex flex-wrap items-center gap-2">
-          <label htmlFor="studio-gym-select" className="font-bold uppercase text-content-muted">
-            CLUB
+    <div className="flex flex-col gap-4">
+      {/* Unified Top Control Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-2 border-edge-strong bg-surface-raised p-2.5 font-mono text-xs">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+          <label htmlFor="studio-gym-select" className="sr-only">
+            Club
           </label>
           <select
             id="studio-gym-select"
             value={activeGym.id}
             onChange={(e) => handleSelectGymById(e.target.value)}
-            className="border-2 border-edge-strong bg-surface-base px-2.5 py-1.5 font-mono text-xs font-bold text-content-primary"
+            className="w-full min-w-0 max-w-full border-2 border-edge-strong bg-surface-base px-2.5 py-1 font-mono text-xs font-bold text-content-primary sm:w-auto sm:min-w-[220px]"
           >
             {allGyms.map((gym) => (
               <option key={gym.id} value={gym.id}>
@@ -1389,17 +1429,16 @@ export function GymWorldStudio({ initialSnapshot, initialParams }: GymWorldStudi
             <div
               role="group"
               aria-label="Floor switcher"
-              className="flex flex-wrap items-center gap-1 border-l-2 border-edge-subtle pl-2"
+              className="flex flex-wrap items-center gap-1"
             >
               {activeGym.levels.map((lvl) => {
                 const isCurrent = lvl.id === effectiveLevelId;
                 return (
-                  <Button
+                  <button
                     key={lvl.id}
                     type="button"
-                    size="sm"
-                    variant={isCurrent ? 'primary' : 'secondary'}
                     aria-pressed={isCurrent}
+                    className={togglePillClass(isCurrent)}
                     onClick={() => {
                       setReplayPlaying(false);
                       setActiveLevelId(lvl.id);
@@ -1408,11 +1447,36 @@ export function GymWorldStudio({ initialSnapshot, initialParams }: GymWorldStudi
                     }}
                   >
                     {lvl.code} ({lvl.stations.length})
-                  </Button>
+                  </button>
                 );
               })}
             </div>
           )}
+
+          <div
+            role="group"
+            aria-label="Viewport mode"
+            className="flex items-center gap-1 border-l border-edge-subtle pl-2"
+          >
+            <button
+              type="button"
+              aria-pressed={activeView === 'plan'}
+              className={togglePillClass(activeView === 'plan')}
+              onClick={() => setActiveView('plan')}
+            >
+              <Compass className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Plan</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={activeView === 'cutaway'}
+              className={togglePillClass(activeView === 'cutaway')}
+              onClick={() => setActiveView('cutaway')}
+            >
+              <Box className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>3D</span>
+            </button>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
@@ -1424,93 +1488,68 @@ export function GymWorldStudio({ initialSnapshot, initialParams }: GymWorldStudi
             onClick={() => void triggerWorkoutPulse({ simulateIfDemo: true })}
           >
             <Zap className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Pulse Now</span>
+            <span>Pulse</span>
           </Button>
-          <Button
+          <button
             type="button"
-            size="sm"
-            variant={livePollEnabled ? 'primary' : 'secondary'}
             aria-pressed={livePollEnabled}
+            className={togglePillClass(livePollEnabled)}
             onClick={() => setLivePollEnabled((v) => !v)}
           >
             <Radio className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{livePollEnabled ? 'Live Poll: On' : 'Live Poll'}</span>
-          </Button>
-          <Button
+            <span>{livePollEnabled ? 'Live: On' : 'Live Poll'}</span>
+          </button>
+          <button
             type="button"
-            size="sm"
-            variant="inverse"
-            pending={exportingPrint}
+            disabled={exportingPrint}
+            className={togglePillClass(false)}
             onClick={() => void handleExportPrintCard()}
           >
             <Printer className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Export 2× Print Card</span>
-          </Button>
+            <span>{exportingPrint ? 'Exporting…' : 'Print Card'}</span>
+          </button>
         </div>
       </div>
 
       {/* Main Split Workspace */}
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* Left Flagship Viewport */}
-        <div className="flex flex-col gap-3 xl:sticky xl:top-4 xl:col-span-7 xl:self-start">
-          {/* Flagship View Switcher */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-2 border-edge-strong bg-surface-raised px-3 py-2 font-mono text-xs">
-            <div role="group" aria-label="Viewport mode" className="flex items-center gap-1.5">
-              <Button
-                type="button"
-                size="sm"
-                variant={activeView === 'plan' ? 'primary' : 'secondary'}
-                aria-pressed={activeView === 'plan'}
-                onClick={() => setActiveView('plan')}
-              >
-                <Compass className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Architectural Plan</span>
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant={activeView === 'cutaway' ? 'primary' : 'secondary'}
-                aria-pressed={activeView === 'cutaway'}
-                onClick={() => setActiveView('cutaway')}
-              >
-                <Box className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>3D Cutaway</span>
-              </Button>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {pendingWallStart && (
-                <div className="flex items-center gap-2 border border-edge-strong bg-surface-sunken px-2 py-0.5 text-accent-primary">
-                  <span>
-                    WALL START [{pendingWallStart.x}, {pendingWallStart.y}] → CLICK END
-                  </span>
-                  <InlineAction tone="quiet" onClick={() => setPendingWallStart(null)}>
-                    cancel
-                  </InlineAction>
-                </div>
-              )}
-              {calibrationMode && underlay?.image && (
-                <Badge accent="warning">
-                  CALIBRATE: CLICK {(underlay.calibrationPoints?.length ?? 0) + 1}/2
-                </Badge>
-              )}
-              {traceRoutineMode && activeTab === 'plan' && (
-                <Badge accent="primary">TRACING ROUTE ({routinePathStationIds.length})</Badge>
-              )}
+        <div className="flex min-w-0 flex-col gap-3 lg:sticky lg:top-4 lg:col-span-7 lg:self-start">
+          {hasViewportContext && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-2 border-edge-strong bg-surface-raised px-2.5 py-1.5 font-mono text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                {pendingWallStart && (
+                  <div className="flex items-center gap-2 border border-edge-strong bg-surface-sunken px-2 py-0.5 text-accent-primary">
+                    <span>
+                      WALL START [{pendingWallStart.x}, {pendingWallStart.y}] → CLICK END
+                    </span>
+                    <InlineAction tone="quiet" onClick={() => setPendingWallStart(null)}>
+                      cancel
+                    </InlineAction>
+                  </div>
+                )}
+                {calibrationMode && underlay?.image && (
+                  <Badge accent="warning">
+                    CALIBRATE: CLICK {(underlay.calibrationPoints?.length ?? 0) + 1}/2
+                  </Badge>
+                )}
+                {traceRoutineMode && activeTab === 'plan' && (
+                  <Badge accent="primary">TRACING ROUTE ({routinePathStationIds.length})</Badge>
+                )}
+              </div>
               {activeView === 'cutaway' && (
-                <Button
+                <button
                   type="button"
-                  size="sm"
-                  variant={ambientNpcsEnabled ? 'primary' : 'secondary'}
                   aria-pressed={ambientNpcsEnabled}
+                  className={togglePillClass(ambientNpcsEnabled)}
                   onClick={() => setAmbientNpcsEnabled((v) => !v)}
                 >
                   <Users className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>{ambientNpcsEnabled ? 'NPCs: On' : 'NPCs: Off'}</span>
-                </Button>
+                </button>
               )}
             </div>
-          </div>
+          )}
 
           {activeView === 'plan' ? (
             <>
@@ -1543,67 +1582,62 @@ export function GymWorldStudio({ initialSnapshot, initialParams }: GymWorldStudi
               />
 
               {/* Indoor Map Data-Viz Layer Bar */}
-              <div className="flex flex-wrap items-center justify-between gap-2 border-2 border-edge-strong bg-surface-raised px-3 py-2 font-mono text-xs">
-                <div role="group" aria-label="Plan data layers" className="flex flex-wrap items-center gap-1.5">
-                  <Button
+              <div className="flex flex-wrap items-center justify-between gap-2 border-2 border-edge-strong bg-surface-raised p-2 font-mono text-xs">
+                <div role="group" aria-label="Plan data layers" className="flex flex-wrap items-center gap-1">
+                  <button
                     type="button"
-                    size="sm"
-                    variant={showHeatmap ? 'primary' : 'secondary'}
                     aria-pressed={showHeatmap}
+                    className={togglePillClass(showHeatmap)}
                     onClick={() => setShowHeatmap((v) => !v)}
                   >
                     <Flame className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Heatmap</span>
-                  </Button>
-                  <Button
+                  </button>
+                  <button
                     type="button"
-                    size="sm"
-                    variant={showDesirePaths ? 'primary' : 'secondary'}
                     aria-pressed={showDesirePaths}
+                    className={togglePillClass(showDesirePaths)}
                     onClick={() => setShowDesirePaths((v) => !v)}
                   >
                     <Route className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Desire Paths</span>
-                  </Button>
-                  <Button
+                  </button>
+                  <button
                     type="button"
-                    size="sm"
-                    variant={showMuscleMap ? 'primary' : 'secondary'}
                     aria-pressed={showMuscleMap}
+                    className={togglePillClass(showMuscleMap)}
                     onClick={() => setShowMuscleMap((v) => !v)}
                   >
                     <Activity className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Muscle Map</span>
-                  </Button>
-                  <Button
+                  </button>
+                  <button
                     type="button"
-                    size="sm"
-                    variant={showSupersets ? 'primary' : 'secondary'}
                     aria-pressed={showSupersets}
+                    className={togglePillClass(showSupersets)}
                     onClick={() => setShowSupersets((v) => !v)}
                   >
                     <Layers className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Supersets</span>
-                  </Button>
-                  <Button
+                  </button>
+                  <button
                     type="button"
-                    size="sm"
-                    variant={showPeakCrunch ? 'primary' : 'secondary'}
                     aria-pressed={showPeakCrunch}
+                    className={togglePillClass(showPeakCrunch)}
                     onClick={() => setShowPeakCrunch((v) => !v)}
                   >
                     <Zap className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>
                       Peak Crunch ({String(activeCongestion.hour).padStart(2, '0')}:00)
                     </span>
-                  </Button>
+                  </button>
                 </div>
 
                 {showHeatmap && (
                   <div
                     role="group"
                     aria-label="Heatmap metric"
-                    className="flex flex-wrap items-center gap-1 border-l-2 border-edge-subtle pl-2"
+                    className="flex flex-wrap items-center gap-1 border-l border-edge-subtle pl-2"
                   >
                     {HEATMAP_METRIC_OPTIONS.map((opt) => (
                       <button
@@ -1611,11 +1645,7 @@ export function GymWorldStudio({ initialSnapshot, initialParams }: GymWorldStudi
                         type="button"
                         aria-pressed={heatmapMetric === opt.id}
                         onClick={() => setHeatmapMetric(opt.id)}
-                        className={`border px-2 py-1 uppercase ${
-                          heatmapMetric === opt.id
-                            ? 'border-edge-strong bg-accent-primary font-bold text-content-inverse'
-                            : 'border-edge-default bg-surface-base text-content-secondary hover:border-edge-strong'
-                        }`}
+                        className={togglePillClass(heatmapMetric === opt.id)}
                       >
                         {opt.label}
                       </button>
@@ -1652,604 +1682,631 @@ export function GymWorldStudio({ initialSnapshot, initialParams }: GymWorldStudi
         </div>
 
         {/* Right 5-Tab Workspace */}
-        <div className="flex flex-col gap-4 xl:col-span-5">
-          <Tabs
-            value={activeTab}
-            onValueChange={(val) => setActiveTab(val as StudioTab)}
-            variant="merged"
-            font="mono"
-          >
-            <TabsList label="Gym Studio Workspaces">
-              <TabsTab value="plan">Plan &amp; Telemetry</TabsTab>
-              <TabsTab value="replay">Replay &amp; Optimize</TabsTab>
-              <TabsTab value="build">Build &amp; Acquire</TabsTab>
-              <TabsTab value="atlas">Atlas &amp; Porting</TabsTab>
-              <TabsTab value="taxonomy">Taxonomy &amp; Spec</TabsTab>
-            </TabsList>
+        <div className="flex min-w-0 flex-col gap-4 lg:col-span-5">
+          <div className="flex flex-col">
+            <div
+              role="tablist"
+              aria-label="Gym Studio Workspaces"
+              className="flex flex-wrap gap-1 border-b-2 border-edge-strong pb-2"
+            >
+              {STUDIO_TABS.map((tab, idx) => {
+                const isSelected = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    id={`studio-tab-${tab.id}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    aria-controls={`studio-panel-${tab.id}`}
+                    tabIndex={isSelected ? 0 : -1}
+                    onClick={() => setActiveTab(tab.id)}
+                    onKeyDown={(e) => handleTabKeyDown(e, idx)}
+                    className={togglePillClass(isSelected, 'flex-1 justify-center py-1.5')}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
 
-            {/* 1. Plan & Telemetry */}
-            <TabsPanel value="plan" className="pt-4">
-              <div className="flex flex-col gap-4">
-                <StationTelemetryInspector
-                  gym={activeGym}
-                  station={selectedStation}
-                  level={selectedEntry?.level ?? activeLevel}
-                  stats={selectedStats}
-                  workouts={snapshot.workouts}
-                  templates={snapshot.exerciseTemplates}
-                  onPinTemplate={handlePinTemplate}
-                  onUnpinTemplate={handleUnpinTemplate}
-                />
+            {/* 1. Plan */}
+            {activeTab === 'plan' && (
+              <div
+                id="studio-panel-plan"
+                role="tabpanel"
+                aria-labelledby="studio-tab-plan"
+                className="pt-4"
+              >
+                <div className="flex flex-col gap-4">
+                  <StationTelemetryInspector
+                    gym={activeGym}
+                    station={selectedStation}
+                    level={selectedEntry?.level ?? activeLevel}
+                    stats={selectedStats}
+                    workouts={snapshot.workouts}
+                    templates={snapshot.exerciseTemplates}
+                    onPinTemplate={handlePinTemplate}
+                    onUnpinTemplate={handleUnpinTemplate}
+                  />
 
-                <div className="border-2 border-edge-strong bg-surface-raised px-3 py-2.5">
-                  <Switch
-                    label="Click stations on plan to trace a routine"
-                    helperText="Appends numbered badges 1 → 2 → 3 directly onto the architectural plan."
-                    checked={traceRoutineMode}
-                    onCheckedChange={setTraceRoutineMode}
+                  <div className="border-2 border-edge-strong bg-surface-raised px-3 py-2.5">
+                    <Switch
+                      label="Click stations on plan to trace a routine"
+                      helperText="Appends numbered badges 1 → 2 → 3 directly onto the architectural plan."
+                      checked={traceRoutineMode}
+                      onCheckedChange={setTraceRoutineMode}
+                    />
+                  </div>
+
+                  <ClickPathRoutineBuilderPanel
+                    gym={activeGym}
+                    stationPathIds={routinePathStationIds}
+                    templates={snapshot.exerciseTemplates}
+                    onRemoveStationAt={(idx) =>
+                      setRoutinePathStationIds((prev) => prev.filter((_, i) => i !== idx))
+                    }
+                    onClearPath={() => setRoutinePathStationIds([])}
+                    onRoutineCreated={handleRoutineCreated}
                   />
                 </div>
-
-                <ClickPathRoutineBuilderPanel
-                  gym={activeGym}
-                  stationPathIds={routinePathStationIds}
-                  templates={snapshot.exerciseTemplates}
-                  onRemoveStationAt={(idx) =>
-                    setRoutinePathStationIds((prev) => prev.filter((_, i) => i !== idx))
-                  }
-                  onClearPath={() => setRoutinePathStationIds([])}
-                  onRoutineCreated={handleRoutineCreated}
-                />
               </div>
-            </TabsPanel>
+            )}
 
-            {/* 2. Replay & Optimize */}
-            <TabsPanel value="replay" className="pt-4">
-              <div className="flex flex-col gap-4">
-                <Card
-                  variant="panel"
-                  accent="info"
-                  badge="MULTI-FLOOR A* REPLAY"
-                  title="Session Playback"
-                  description="Auto-switches floors across stairs and elevators in exact workout sequence."
-                >
-                  <div className="mt-3 flex flex-col gap-3 font-mono text-xs">
-                    <div className="flex flex-col gap-1">
-                      <label
-                        htmlFor="replay-workout-select"
-                        className="font-bold uppercase text-content-muted"
-                      >
-                        Workout Log
-                      </label>
-                      <select
-                        id="replay-workout-select"
-                        value={selectedReplayWorkout?.id ?? ''}
-                        onChange={(e) => {
-                          setReplayWorkoutId(e.target.value);
-                          setReplayProgress(0);
-                          setReplayPlaying(false);
-                        }}
-                        className="border-2 border-edge-strong bg-surface-base px-2 py-2 font-mono text-xs text-content-primary"
-                      >
-                        {snapshot.workouts.map((w) => (
-                          <option key={w.id} value={w.id}>
-                            {w.start_time.slice(0, 10)} · {w.title}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="primary"
-                          onClick={() => {
-                            if (replayProgress >= 1) setReplayProgress(0);
-                            setReplayPlaying((p) => !p);
-                          }}
+            {/* 2. Replay */}
+            {activeTab === 'replay' && (
+              <div
+                id="studio-panel-replay"
+                role="tabpanel"
+                aria-labelledby="studio-tab-replay"
+                className="pt-4"
+              >
+                <div className="flex flex-col gap-4">
+                  <Card
+                    variant="panel"
+                    accent="info"
+                    badge="MULTI-FLOOR A* REPLAY"
+                    title="Session Playback"
+                    description="Auto-switches floors across stairs and elevators in exact workout sequence."
+                  >
+                    <div className="mt-3 flex flex-col gap-3 font-mono text-xs">
+                      <div className="flex flex-col gap-1">
+                        <label
+                          htmlFor="replay-workout-select"
+                          className="font-bold uppercase text-content-muted"
                         >
-                          {replayPlaying ? (
-                            <Pause className="h-3.5 w-3.5" aria-hidden="true" />
-                          ) : (
-                            <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                          )}
-                          <span>{replayPlaying ? 'Pause' : 'Play'}</span>
-                        </Button>
-
-                        <div role="group" aria-label="Replay speed" className="flex items-center gap-1">
-                          {REPLAY_SPEEDS.map((spd) => (
-                            <Button
-                              key={spd}
-                              type="button"
-                              size="sm"
-                              variant={replaySpeed === spd ? 'primary' : 'secondary'}
-                              aria-pressed={replaySpeed === spd}
-                              onClick={() => setReplaySpeed(spd)}
-                            >
-                              {spd}×
-                            </Button>
+                          Workout Log
+                        </label>
+                        <select
+                          id="replay-workout-select"
+                          value={selectedReplayWorkout?.id ?? ''}
+                          onChange={(e) => {
+                            setReplayWorkoutId(e.target.value);
+                            setReplayProgress(0);
+                            setReplayPlaying(false);
+                          }}
+                          className="w-full min-w-0 max-w-full border-2 border-edge-strong bg-surface-base px-2 py-2 font-mono text-xs text-content-primary"
+                        >
+                          {snapshot.workouts.map((w) => (
+                            <option key={w.id} value={w.id}>
+                              {w.start_time.slice(0, 10)} · {w.title}
+                            </option>
                           ))}
-                        </div>
+                        </select>
                       </div>
 
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="inverse"
-                        onClick={() =>
-                          setActiveView((v) => (v === 'cutaway' ? 'plan' : 'cutaway'))
-                        }
-                      >
-                        <Box className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>
-                          {activeView === 'cutaway'
-                            ? 'Back to Architectural Plan'
-                            : 'View on 3D Cutaway'}
-                        </span>
-                      </Button>
-                    </div>
-
-                    <div className="flex flex-col gap-1">
-                      <label
-                        htmlFor="replay-timeline-scrubber"
-                        className="flex justify-between text-content-muted"
-                      >
-                        <span>
-                          TIMELINE{' '}
-                          {avatarState
-                            ? `· ${getLevelById(activeGym, avatarState.levelId).code}`
-                            : ''}
-                        </span>
-                        <span>{Math.round(replayProgress * 100)}%</span>
-                      </label>
-                      <input
-                        id="replay-timeline-scrubber"
-                        type="range"
-                        min={0}
-                        max={100}
-                        value={Math.round(replayProgress * 100)}
-                        onChange={(e) => {
-                          setReplayPlaying(false);
-                          setReplayProgress(Number(e.target.value) / 100);
-                        }}
-                        className="w-full accent-accent-primary"
-                      />
-                    </div>
-                  </div>
-                </Card>
-
-                {selectedWorkoutMetrics && (
-                  <SessionElevationChart
-                    metrics={selectedWorkoutMetrics}
-                    gym={activeGym}
-                    onSelectStation={(stId, lvlId) => {
-                      setReplayPlaying(false);
-                      setActiveLevelId(lvlId);
-                      setSelectedStationId(stId);
-                    }}
-                  />
-                )}
-
-                <RoutineOptimizerPanel
-                  gym={activeGym}
-                  routines={snapshot.routines}
-                  templates={snapshot.exerciseTemplates}
-                  selectedRoutineId={selectedRoutine?.id}
-                  onSelectRoutine={setSelectedRoutineId}
-                  onRoutinePushed={handleRoutineUpdated}
-                />
-              </div>
-            </TabsPanel>
-
-            {/* 3. Build & Acquire */}
-            <TabsPanel value="build" className="pt-4">
-              <div className="flex flex-col gap-4">
-                <div
-                  role="group"
-                  aria-label="Build workspace mode"
-                  className="grid grid-cols-2 gap-2 border-2 border-edge-strong bg-surface-raised p-2"
-                >
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={buildSubTab === 'editor' ? 'primary' : 'secondary'}
-                    aria-pressed={buildSubTab === 'editor'}
-                    onClick={() => setBuildSubTab('editor')}
-                  >
-                    <Hammer className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Floorplan Editor</span>
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={buildSubTab === 'acquire' ? 'primary' : 'secondary'}
-                    aria-pressed={buildSubTab === 'acquire'}
-                    onClick={() => setBuildSubTab('acquire')}
-                  >
-                    <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Acquire &amp; Import</span>
-                  </Button>
-                </div>
-
-                {buildSubTab === 'editor' ? (
-                  <>
-                    <Card
-                      variant="panel"
-                      accent="quiet"
-                      badge="CLUB STORAGE"
-                      title="Club Identity & Persistence"
-                    >
-                      <div className="mt-3 flex flex-col gap-3 font-mono text-xs">
-                        <div className="flex flex-col gap-1">
-                          <label
-                            htmlFor="editor-gym-name"
-                            className="font-bold uppercase text-content-muted"
-                          >
-                            Gym Name
-                          </label>
-                          <input
-                            id="editor-gym-name"
-                            type="text"
-                            value={activeGym.name}
-                            onChange={(e) =>
-                              applyGymEdit({
-                                ...activeGym,
-                                name: e.target.value,
-                                updatedAt: new Date().toISOString(),
-                              })
-                            }
-                            className="border-2 border-edge-strong bg-surface-base px-2.5 py-1.5 font-mono text-xs text-content-primary"
-                          />
-                        </div>
-
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <Button
                             type="button"
                             size="sm"
                             variant="primary"
-                            onClick={handleSaveCustomGym}
+                            onClick={() => {
+                              if (replayProgress >= 1) setReplayProgress(0);
+                              setReplayPlaying((p) => !p);
+                            }}
                           >
-                            <Save className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Save Custom Gym</span>
+                            {replayPlaying ? (
+                              <Pause className="h-3.5 w-3.5" aria-hidden="true" />
+                            ) : (
+                              <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                            )}
+                            <span>{replayPlaying ? 'Pause' : 'Play'}</span>
                           </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="secondary"
-                            onClick={handleNewBlankGym}
-                          >
-                            New Blank
-                          </Button>
-                          {selectedStation && (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="secondary"
-                              onClick={handleRemoveSelectedStation}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Remove Station</span>
-                            </Button>
-                          )}
-                          {isActiveGymCustom && (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="tertiary"
-                              onClick={handleDeleteCurrentCustomGym}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Delete Saved</span>
-                            </Button>
-                          )}
+
+                          <div role="group" aria-label="Replay speed" className="flex items-center gap-1">
+                            {REPLAY_SPEEDS.map((spd) => (
+                              <button
+                                key={spd}
+                                type="button"
+                                aria-pressed={replaySpeed === spd}
+                                className={togglePillClass(replaySpeed === spd)}
+                                onClick={() => setReplaySpeed(spd)}
+                              >
+                                {spd}×
+                              </button>
+                            ))}
+                          </div>
                         </div>
 
-                        {activeView === 'cutaway' && (
-                          <div className="flex flex-col gap-2.5 border-t border-edge-subtle pt-3">
-                            <span className="font-bold uppercase text-content-muted">
-                              3D Cutaway Atmosphere
-                            </span>
-                            <div className="flex flex-wrap gap-1">
-                              {WALL_STYLE_CATALOG.map((wall) => (
-                                <button
-                                  key={wall.id}
-                                  type="button"
-                                  onClick={() =>
-                                    applyGymEdit({
-                                      ...activeGym,
-                                      theme: { ...activeTheme, wallStyle: wall.id },
-                                      updatedAt: new Date().toISOString(),
-                                    })
-                                  }
-                                  className={`border px-2 py-1 ${
-                                    activeTheme.wallStyle === wall.id
-                                      ? 'border-edge-strong bg-accent-primary font-bold text-content-inverse'
-                                      : 'border-edge-default bg-surface-raised text-content-primary'
-                                  }`}
-                                >
-                                  {wall.name}
-                                </button>
-                              ))}
-                            </div>
-                            <div className="flex flex-wrap gap-1">
-                              {LIGHTING_MOOD_CATALOG.map((mood) => (
-                                <button
-                                  key={mood.id}
-                                  type="button"
-                                  onClick={() =>
-                                    applyGymEdit({
-                                      ...activeGym,
-                                      theme: { ...activeTheme, lighting: mood.id },
-                                      updatedAt: new Date().toISOString(),
-                                    })
-                                  }
-                                  className={`border px-2 py-1 ${
-                                    activeTheme.lighting === mood.id
-                                      ? 'border-edge-strong bg-accent-primary font-bold text-content-inverse'
-                                      : 'border-edge-default bg-surface-raised text-content-primary'
-                                  }`}
-                                >
-                                  {mood.name}
-                                </button>
-                              ))}
-                            </div>
-                            <div className="flex flex-wrap gap-1">
-                              {GYM_ACCENT_CATALOG.map((acc) => (
-                                <button
-                                  key={acc.id}
-                                  type="button"
-                                  onClick={() =>
-                                    applyGymEdit({
-                                      ...activeGym,
-                                      theme: { ...activeTheme, accent: acc.id },
-                                      updatedAt: new Date().toISOString(),
-                                    })
-                                  }
-                                  className={`border px-2 py-1 ${
-                                    activeTheme.accent === acc.id
-                                      ? 'border-edge-strong bg-accent-primary font-bold text-content-inverse'
-                                      : 'border-edge-default bg-surface-raised text-content-primary'
-                                  }`}
-                                >
-                                  {acc.name}
-                                </button>
-                              ))}
-                            </div>
-                            <div className="flex flex-wrap gap-1">
-                              {SURROUNDING_STYLE_CATALOG.map((ext) => (
-                                <button
-                                  key={ext.id}
-                                  type="button"
-                                  onClick={() =>
-                                    applyGymEdit({
-                                      ...activeGym,
-                                      theme: { ...activeTheme, surroundings: ext.id },
-                                      updatedAt: new Date().toISOString(),
-                                    })
-                                  }
-                                  className={`border px-2 py-1 ${
-                                    (activeTheme.surroundings ?? 'retail_carpark') === ext.id
-                                      ? 'border-edge-strong bg-accent-primary font-bold text-content-inverse'
-                                      : 'border-edge-default bg-surface-raised text-content-primary'
-                                  }`}
-                                >
-                                  {ext.name}
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-                        )}
+                        <button
+                          type="button"
+                          className={togglePillClass(false)}
+                          onClick={() =>
+                            setActiveView((v) => (v === 'cutaway' ? 'plan' : 'cutaway'))
+                          }
+                        >
+                          <Box className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>
+                            {activeView === 'cutaway' ? 'Back to Plan' : 'View in 3D'}
+                          </span>
+                        </button>
                       </div>
-                    </Card>
 
-                    <FloorplanEditorPanel
+                      <div className="flex flex-col gap-1">
+                        <label
+                          htmlFor="replay-timeline-scrubber"
+                          className="flex justify-between text-content-muted"
+                        >
+                          <span>
+                            TIMELINE{' '}
+                            {avatarState
+                              ? `· ${getLevelById(activeGym, avatarState.levelId).code}`
+                              : ''}
+                          </span>
+                          <span>{Math.round(replayProgress * 100)}%</span>
+                        </label>
+                        <input
+                          id="replay-timeline-scrubber"
+                          type="range"
+                          min={0}
+                          max={100}
+                          value={Math.round(replayProgress * 100)}
+                          onChange={(e) => {
+                            setReplayPlaying(false);
+                            setReplayProgress(Number(e.target.value) / 100);
+                          }}
+                          className="w-full accent-accent-primary"
+                        />
+                      </div>
+                    </div>
+                  </Card>
+
+                  {selectedWorkoutMetrics && (
+                    <SessionElevationChart
+                      metrics={selectedWorkoutMetrics}
                       gym={activeGym}
-                      activeLevelId={activeLevel.id}
-                      onSelectLevel={(lvlId) => {
+                      onSelectStation={(stId, lvlId) => {
+                        setReplayPlaying(false);
                         setActiveLevelId(lvlId);
-                        setPendingWallStart(null);
+                        setSelectedStationId(stId);
                       }}
-                      onApplyGym={applyGymEdit}
-                      canUndo={canUndo(editorHistory)}
-                      canRedo={canRedo(editorHistory)}
-                      onUndo={handleUndo}
-                      onRedo={handleRedo}
-                      tool={architecturalTool}
-                      onToolChange={(nextTool) => {
-                        setArchitecturalTool(nextTool);
-                        setPendingWallStart(null);
-                      }}
-                      workouts={snapshot.workouts}
-                      templates={snapshot.exerciseTemplates}
-                      underlay={underlay}
-                      onUnderlayChange={setUnderlay}
-                      calibrationMode={calibrationMode}
-                      onCalibrationModeChange={setCalibrationMode}
-                      calibrationReferenceMeters={calibrationMeters}
-                      onCalibrationReferenceMetersChange={setCalibrationMeters}
                     />
-                  </>
-                ) : (
-                  <DataAcquisitionPanel
-                    activeGym={activeGym}
-                    workouts={snapshot.workouts}
+                  )}
+
+                  <RoutineOptimizerPanel
+                    gym={activeGym}
+                    routines={snapshot.routines}
                     templates={snapshot.exerciseTemplates}
-                    onImportGym={(imported) => {
-                      const defaultLvl = getDefaultLevel(imported);
-                      applyGymEdit(imported);
-                      setActiveLevelId(defaultLvl.id);
-                      setSelectedStationId(defaultLvl.stations[0]?.id ?? null);
-                    }}
-                    onApplyMicroContribution={handleApplyMicroContribution}
-                  />
-                )}
-              </div>
-            </TabsPanel>
-
-            {/* 4. Atlas & Porting */}
-            <TabsPanel value="atlas" className="pt-4">
-              <div className="flex flex-col gap-4">
-                <div className="flex flex-col gap-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-xs">
-                    <span className="font-bold uppercase text-content-muted">
-                      Community Gym Atlas Map
-                    </span>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant={pinPickMode ? 'primary' : 'secondary'}
-                      aria-pressed={pinPickMode}
-                      onClick={() => setPinPickMode((v) => !v)}
-                    >
-                      <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>{pinPickMode ? 'Click Map to Pin' : 'Repin Club'}</span>
-                    </Button>
-                  </div>
-
-                  <GymAtlasMap
-                    gyms={allGyms}
-                    selectedGymId={activeGym.id}
-                    onSelectGym={handleSelectGymById}
-                    pinPickMode={pinPickMode}
-                    onPickCoordinates={handlePickAtlasCoordinates}
-                    compatibilityByGymId={atlasCompatibilityByGymId}
-                    travelArcs={atlasTravelogue?.arcs}
-                    congestionByGymId={atlasCongestionByGymId}
-                    selectedAmenity={selectedAmenity}
+                    selectedRoutineId={selectedRoutine?.id}
+                    onSelectRoutine={setSelectedRoutineId}
+                    onRoutinePushed={handleRoutineUpdated}
                   />
                 </div>
-
-                <AtlasIntelligencePanel
-                  gyms={allGyms}
-                  activeGym={activeGym}
-                  snapshot={atlasSnapshot}
-                  onSelectGym={handleSelectGymById}
-                  selectedAmenity={selectedAmenity}
-                  onSelectAmenity={setSelectedAmenity}
-                  onCongestionChange={(estimate) => {
-                    setAtlasCongestion(estimate);
-                  }}
-                  onRoutinePushed={handleRoutineCreated}
-                  onCompatibilityMapChange={setAtlasCompatibilityByGymId}
-                  onTravelogueChange={setAtlasTravelogue}
-                />
               </div>
-            </TabsPanel>
+            )}
 
-            {/* 5. Taxonomy & Spec */}
-            <TabsPanel value="taxonomy" className="pt-4">
-              <div className="flex flex-col gap-4">
-                <TaxonomyHygienePanel
-                  workouts={snapshot.workouts}
-                  templates={snapshot.exerciseTemplates}
-                  gym={activeGym}
-                  allGyms={allGyms}
-                  selectedStation={selectedStation}
-                  onPinTemplateToStation={(templateId, stationId) =>
-                    handlePinTemplate(stationId, templateId)
-                  }
-                  onSelectStation={(stId, lvlId) => {
-                    setActiveLevelId(lvlId);
-                    setSelectedStationId(stId);
-                  }}
-                />
+            {/* 3. Build */}
+            {activeTab === 'build' && (
+              <div
+                id="studio-panel-build"
+                role="tabpanel"
+                aria-labelledby="studio-tab-build"
+                className="pt-4"
+              >
+                <div className="flex flex-col gap-4">
+                  <div
+                    role="group"
+                    aria-label="Build workspace mode"
+                    className="grid grid-cols-2 gap-1.5 border-2 border-edge-strong bg-surface-raised p-2"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={buildSubTab === 'editor'}
+                      className={togglePillClass(buildSubTab === 'editor', 'justify-center py-1.5')}
+                      onClick={() => setBuildSubTab('editor')}
+                    >
+                      <Hammer className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Floorplan Editor</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={buildSubTab === 'acquire'}
+                      className={togglePillClass(buildSubTab === 'acquire', 'justify-center py-1.5')}
+                      onClick={() => setBuildSubTab('acquire')}
+                    >
+                      <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Acquire &amp; Import</span>
+                    </button>
+                  </div>
 
-                <Card
-                  variant="panel"
-                  accent="primary"
-                  badge={`GYMSPEC ${GYM_SPEC_VERSION.toUpperCase()}`}
-                  title=".gym.json Interchange"
-                  description="Export, copy, download, or import multi-floor club specs."
-                >
-                  <div className="mt-3 flex flex-col gap-3 font-mono text-xs">
-                    <div className="flex flex-wrap gap-1.5">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="primary"
-                        onClick={handleDownloadSpecJson}
+                  {buildSubTab === 'editor' ? (
+                    <>
+                      <Card
+                        variant="panel"
+                        accent="quiet"
+                        badge="CLUB STORAGE"
+                        title="Club Identity & Persistence"
                       >
-                        <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Download</span>
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => void handleCopySpecJson()}
-                      >
-                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Copy JSON</span>
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="inverse"
-                        onClick={() => jsonFileInputRef.current?.click()}
-                      >
-                        <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Upload File</span>
-                      </Button>
-                      <input
-                        ref={jsonFileInputRef}
-                        type="file"
-                        accept=".json,.gym.json,application/json"
-                        aria-label="Upload GymSpec JSON file"
-                        className="sr-only"
-                        onChange={async (e) => {
-                          const file = e.target.files?.[0];
-                          if (!file) return;
-                          const text = await file.text();
-                          handleImportSpecJson(text);
-                          e.target.value = '';
+                        <div className="mt-3 flex flex-col gap-3 font-mono text-xs">
+                          <div className="flex flex-col gap-1">
+                            <label
+                              htmlFor="editor-gym-name"
+                              className="font-bold uppercase text-content-muted"
+                            >
+                              Gym Name
+                            </label>
+                            <input
+                              id="editor-gym-name"
+                              type="text"
+                              value={activeGym.name}
+                              onChange={(e) =>
+                                applyGymEdit({
+                                  ...activeGym,
+                                  name: e.target.value,
+                                  updatedAt: new Date().toISOString(),
+                                })
+                              }
+                              className="border-2 border-edge-strong bg-surface-base px-2.5 py-1.5 font-mono text-xs text-content-primary"
+                            />
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="primary"
+                              onClick={handleSaveCustomGym}
+                            >
+                              <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Save Custom Gym</span>
+                            </Button>
+                            <button
+                              type="button"
+                              className={togglePillClass(false)}
+                              onClick={handleNewBlankGym}
+                            >
+                              New Blank
+                            </button>
+                            {selectedStation && (
+                              <button
+                                type="button"
+                                className={togglePillClass(false)}
+                                onClick={handleRemoveSelectedStation}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Remove Station</span>
+                              </button>
+                            )}
+                            {isActiveGymCustom && (
+                              <button
+                                type="button"
+                                className={togglePillClass(false)}
+                                onClick={handleDeleteCurrentCustomGym}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Delete Saved</span>
+                              </button>
+                            )}
+                          </div>
+
+                          {activeView === 'cutaway' && (
+                            <div className="flex flex-col gap-2.5 border-t border-edge-subtle pt-3">
+                              <span className="font-bold uppercase text-content-muted">
+                                3D Cutaway Atmosphere
+                              </span>
+                              <div className="flex flex-wrap gap-1">
+                                {WALL_STYLE_CATALOG.map((wall) => (
+                                  <button
+                                    key={wall.id}
+                                    type="button"
+                                    aria-pressed={activeTheme.wallStyle === wall.id}
+                                    onClick={() =>
+                                      applyGymEdit({
+                                        ...activeGym,
+                                        theme: { ...activeTheme, wallStyle: wall.id },
+                                        updatedAt: new Date().toISOString(),
+                                      })
+                                    }
+                                    className={togglePillClass(activeTheme.wallStyle === wall.id)}
+                                  >
+                                    {wall.name}
+                                  </button>
+                                ))}
+                              </div>
+                              <div className="flex flex-wrap gap-1">
+                                {LIGHTING_MOOD_CATALOG.map((mood) => (
+                                  <button
+                                    key={mood.id}
+                                    type="button"
+                                    aria-pressed={activeTheme.lighting === mood.id}
+                                    onClick={() =>
+                                      applyGymEdit({
+                                        ...activeGym,
+                                        theme: { ...activeTheme, lighting: mood.id },
+                                        updatedAt: new Date().toISOString(),
+                                      })
+                                    }
+                                    className={togglePillClass(activeTheme.lighting === mood.id)}
+                                  >
+                                    {mood.name}
+                                  </button>
+                                ))}
+                              </div>
+                              <div className="flex flex-wrap gap-1">
+                                {GYM_ACCENT_CATALOG.map((acc) => (
+                                  <button
+                                    key={acc.id}
+                                    type="button"
+                                    aria-pressed={activeTheme.accent === acc.id}
+                                    onClick={() =>
+                                      applyGymEdit({
+                                        ...activeGym,
+                                        theme: { ...activeTheme, accent: acc.id },
+                                        updatedAt: new Date().toISOString(),
+                                      })
+                                    }
+                                    className={togglePillClass(activeTheme.accent === acc.id)}
+                                  >
+                                    {acc.name}
+                                  </button>
+                                ))}
+                              </div>
+                              <div className="flex flex-wrap gap-1">
+                                {SURROUNDING_STYLE_CATALOG.map((ext) => (
+                                  <button
+                                    key={ext.id}
+                                    type="button"
+                                    aria-pressed={
+                                      (activeTheme.surroundings ?? 'retail_carpark') === ext.id
+                                    }
+                                    onClick={() =>
+                                      applyGymEdit({
+                                        ...activeGym,
+                                        theme: { ...activeTheme, surroundings: ext.id },
+                                        updatedAt: new Date().toISOString(),
+                                      })
+                                    }
+                                    className={togglePillClass(
+                                      (activeTheme.surroundings ?? 'retail_carpark') === ext.id,
+                                    )}
+                                  >
+                                    {ext.name}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </Card>
+
+                      <FloorplanEditorPanel
+                        gym={activeGym}
+                        activeLevelId={activeLevel.id}
+                        onSelectLevel={(lvlId) => {
+                          setActiveLevelId(lvlId);
+                          setPendingWallStart(null);
                         }}
+                        onApplyGym={applyGymEdit}
+                        canUndo={canUndo(editorHistory)}
+                        canRedo={canRedo(editorHistory)}
+                        onUndo={handleUndo}
+                        onRedo={handleRedo}
+                        tool={architecturalTool}
+                        onToolChange={(nextTool) => {
+                          setArchitecturalTool(nextTool);
+                          setPendingWallStart(null);
+                        }}
+                        workouts={snapshot.workouts}
+                        templates={snapshot.exerciseTemplates}
+                        underlay={underlay}
+                        onUnderlayChange={setUnderlay}
+                        calibrationMode={calibrationMode}
+                        onCalibrationModeChange={setCalibrationMode}
+                        calibrationReferenceMeters={calibrationMeters}
+                        onCalibrationReferenceMetersChange={setCalibrationMeters}
                       />
+                    </>
+                  ) : (
+                    <DataAcquisitionPanel
+                      activeGym={activeGym}
+                      workouts={snapshot.workouts}
+                      templates={snapshot.exerciseTemplates}
+                      onImportGym={(imported) => {
+                        const defaultLvl = getDefaultLevel(imported);
+                        applyGymEdit(imported);
+                        setActiveLevelId(defaultLvl.id);
+                        setSelectedStationId(defaultLvl.stations[0]?.id ?? null);
+                      }}
+                      onApplyMicroContribution={handleApplyMicroContribution}
+                    />
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* 4. Atlas */}
+            {activeTab === 'atlas' && (
+              <div
+                id="studio-panel-atlas"
+                role="tabpanel"
+                aria-labelledby="studio-tab-atlas"
+                className="pt-4"
+              >
+                <div className="flex flex-col gap-4">
+                  <div className="flex flex-col gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-xs">
+                      <span className="font-bold uppercase text-content-muted">
+                        Community Gym Atlas Map
+                      </span>
+                      <button
+                        type="button"
+                        aria-pressed={pinPickMode}
+                        className={togglePillClass(pinPickMode)}
+                        onClick={() => setPinPickMode((v) => !v)}
+                      >
+                        <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>{pinPickMode ? 'Click Map to Pin' : 'Repin Club'}</span>
+                      </button>
                     </div>
 
-                    <div className="flex flex-col gap-1.5">
-                      <label
-                        htmlFor="gymspec-import-json"
-                        className="font-bold uppercase text-content-muted"
-                      >
-                        Paste .gym.json
-                      </label>
-                      <textarea
-                        id="gymspec-import-json"
-                        rows={4}
-                        value={importJson}
-                        onChange={(e) => setImportJson(e.target.value)}
-                        placeholder='{"schemaVersion":"0.1-beta", ...}'
-                        className="w-full border-2 border-edge-strong bg-surface-sunken p-2 font-mono text-xs text-content-primary"
-                      />
-                      <div className="flex items-center justify-between gap-2">
+                    <GymAtlasMap
+                      gyms={allGyms}
+                      selectedGymId={activeGym.id}
+                      onSelectGym={handleSelectGymById}
+                      pinPickMode={pinPickMode}
+                      onPickCoordinates={handlePickAtlasCoordinates}
+                      compatibilityByGymId={atlasCompatibilityByGymId}
+                      travelArcs={atlasTravelogue?.arcs}
+                      congestionByGymId={atlasCongestionByGymId}
+                      selectedAmenity={selectedAmenity}
+                    />
+                  </div>
+
+                  <AtlasIntelligencePanel
+                    gyms={allGyms}
+                    activeGym={activeGym}
+                    snapshot={atlasSnapshot}
+                    onSelectGym={handleSelectGymById}
+                    selectedAmenity={selectedAmenity}
+                    onSelectAmenity={setSelectedAmenity}
+                    onCongestionChange={(estimate) => {
+                      setAtlasCongestion(estimate);
+                    }}
+                    onRoutinePushed={handleRoutineCreated}
+                    onCompatibilityMapChange={setAtlasCompatibilityByGymId}
+                    onTravelogueChange={setAtlasTravelogue}
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* 5. Hygiene */}
+            {activeTab === 'taxonomy' && (
+              <div
+                id="studio-panel-taxonomy"
+                role="tabpanel"
+                aria-labelledby="studio-tab-taxonomy"
+                className="pt-4"
+              >
+                <div className="flex flex-col gap-4">
+                  <TaxonomyHygienePanel
+                    workouts={snapshot.workouts}
+                    templates={snapshot.exerciseTemplates}
+                    gym={activeGym}
+                    allGyms={allGyms}
+                    selectedStation={selectedStation}
+                    onPinTemplateToStation={(templateId, stationId) =>
+                      handlePinTemplate(stationId, templateId)
+                    }
+                    onSelectStation={(stId, lvlId) => {
+                      setActiveLevelId(lvlId);
+                      setSelectedStationId(stId);
+                    }}
+                  />
+
+                  <Card
+                    variant="panel"
+                    accent="primary"
+                    badge={`GYMSPEC ${GYM_SPEC_VERSION.toUpperCase()}`}
+                    title=".gym.json Interchange"
+                    description="Export, copy, download, or import multi-floor club specs."
+                  >
+                    <div className="mt-3 flex flex-col gap-3 font-mono text-xs">
+                      <div className="flex flex-wrap gap-1.5">
                         <Button
                           type="button"
                           size="sm"
-                          variant="secondary"
-                          disabled={!importJson.trim()}
-                          onClick={() => handleImportSpecJson(importJson)}
+                          variant="primary"
+                          onClick={handleDownloadSpecJson}
                         >
-                          Validate &amp; Import
+                          <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Download</span>
                         </Button>
-                        <span className="text-content-muted">
-                          {activeGym.levels.length}F · {allStationEntries.length} stations
-                        </span>
+                        <button
+                          type="button"
+                          className={togglePillClass(false)}
+                          onClick={() => void handleCopySpecJson()}
+                        >
+                          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Copy JSON</span>
+                        </button>
+                        <button
+                          type="button"
+                          className={togglePillClass(false)}
+                          onClick={() => jsonFileInputRef.current?.click()}
+                        >
+                          <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Upload File</span>
+                        </button>
+                        <input
+                          ref={jsonFileInputRef}
+                          type="file"
+                          accept=".json,.gym.json,application/json"
+                          aria-label="Upload GymSpec JSON file"
+                          className="sr-only"
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            if (!file) return;
+                            const text = await file.text();
+                            handleImportSpecJson(text);
+                            e.target.value = '';
+                          }}
+                        />
                       </div>
-                      {importErrors.length > 0 && (
-                        <ul className="list-disc pl-4 text-intent-danger">
-                          {importErrors.map((err) => (
-                            <li key={err}>{err}</li>
-                          ))}
-                        </ul>
-                      )}
+
+                      <div className="flex flex-col gap-1.5">
+                        <label
+                          htmlFor="gymspec-import-json"
+                          className="font-bold uppercase text-content-muted"
+                        >
+                          Paste .gym.json
+                        </label>
+                        <textarea
+                          id="gymspec-import-json"
+                          rows={4}
+                          value={importJson}
+                          onChange={(e) => setImportJson(e.target.value)}
+                          placeholder='{"schemaVersion":"0.1-beta", ...}'
+                          className="w-full border-2 border-edge-strong bg-surface-sunken p-2 font-mono text-xs text-content-primary"
+                        />
+                        <div className="flex items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            disabled={!importJson.trim()}
+                            className={togglePillClass(false)}
+                            onClick={() => handleImportSpecJson(importJson)}
+                          >
+                            Validate &amp; Import
+                          </button>
+                          <span className="text-content-muted">
+                            {activeGym.levels.length}F · {allStationEntries.length} stations
+                          </span>
+                        </div>
+                        {importErrors.length > 0 && (
+                          <ul className="list-disc pl-4 text-intent-danger">
+                            {importErrors.map((err) => (
+                              <li key={err}>{err}</li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                </Card>
+                  </Card>
+                </div>
               </div>
-            </TabsPanel>
-          </Tabs>
+            )}
+          </div>
         </div>
       </div>
     </div>

@@ -54,11 +54,6 @@ export function LabShell({ mode, oauthReady, userLabel, children }: LabShellProp
     label: exp.title,
     href: exp.href,
     icon: FlaskConical,
-    badge: (
-      <Badge accent={exp.status === 'candidate' ? 'primary' : 'quiet'}>
-        {exp.status.toUpperCase()}
-      </Badge>
-    ),
   }));
 
   const activeId =

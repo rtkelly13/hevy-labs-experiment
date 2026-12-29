@@ -24,7 +24,7 @@ export const LAB_EXPERIMENTS: readonly LabExperiment[] = [
   {
     id: 'gym-world',
     slug: 'gym-world',
-    title: 'Gym World & Atlas',
+    title: 'Gym Atlas',
     href: '/lab/gym-world',
     category: 'Data Visualization',
     status: 'candidate',

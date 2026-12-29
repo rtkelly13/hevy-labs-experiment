@@ -11,6 +11,7 @@ import {
 import {
   OCEAN_DEPTH_RAMP,
   SOLAR_DISTANCE_RAMP,
+  TOPDOWN_PALETTES,
   getMuscleTerritoryStyle,
   sampleFlowRibbonColors,
   sampleOceanDepth,
@@ -220,5 +221,12 @@ describe('flow ribbons & muscle territory overlays', () => {
     expect(back.shortLabel).toBe('BACK');
     expect(back.badgeBg).toMatch(/^#[0-9A-F]{6}$/);
     expect(custom.shortLabel).toBe('FOREARM F');
+  });
+
+  it('uses light architectural stone-grey rubber and muted sage turf in print palette for greyscale legibility', () => {
+    const print = TOPDOWN_PALETTES.print;
+    expect(print.rubber).toBe('#C2C0B8');
+    expect(print.rubberSeam).toBe('#B5B2A8');
+    expect(print.turf).toBe('#7D9476');
   });
 });

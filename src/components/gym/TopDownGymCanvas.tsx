@@ -9,7 +9,6 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Badge, Button } from '@rtkelly-labs/design-system';
 import { Contrast, Layers, Maximize2, Minus, Plus } from 'lucide-react';
 import type { GymHevyProjection, HeatmapMetric } from '@/lib/gym/mapper';
 import type { WorkoutReplay } from '@/lib/gym/replay';
@@ -181,7 +180,8 @@ export const TopDownGymCanvas = forwardRef<HTMLCanvasElement, TopDownGymCanvasPr
         const rect = entries[0]?.contentRect;
         if (!rect) return;
         const w = Math.max(320, Math.floor(rect.width));
-        const h = Math.max(320, Math.min(680, Math.floor(w * 0.62)));
+        const minH = w >= 900 ? 560 : 460;
+        const h = Math.max(minH, Math.min(680, Math.floor(w * 0.62)));
         setCanvasSize((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
       });
       observer.observe(el);
@@ -429,111 +429,118 @@ export const TopDownGymCanvas = forwardRef<HTMLCanvasElement, TopDownGymCanvasPr
     const hoveredStats =
       hoveredStation && projection ? projection.byStationId[hoveredStation.id] : undefined;
 
+    const controlBase =
+      'inline-flex items-center gap-1 font-mono text-[11px] uppercase tracking-wider transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent-primary';
+    const controlInactive =
+      'border border-edge-default bg-surface-raised text-content-secondary hover:border-edge-strong hover:text-content-primary';
+    const controlActive =
+      'relative z-10 border border-edge-strong bg-accent-primary font-semibold text-content-inverse';
+
     return (
       <div className={`flex flex-col border-2 border-edge-strong bg-surface-base ${className ?? ''}`}>
         {showToolbar && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-edge-strong bg-surface-raised px-3 py-2">
-            <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
-              <Badge accent="primary">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-edge-strong bg-surface-raised px-3 py-1.5">
+            <div className="flex min-w-0 items-center gap-2 font-mono text-[11px]">
+              <span className="shrink-0 border border-edge-strong bg-surface-base px-2 py-0.5 font-bold uppercase tracking-wider text-content-primary">
                 {isAllFloors
-                  ? `ALL FLOORS · ${gym.levels.length} LEVELS`
+                  ? `ALL · ${gym.levels.length} LVLS`
                   : `${activeLevel.code} · ${activeLevel.name}`}
-              </Badge>
-              <span className="text-content-muted">
-                {activeLevel.grid.width}×{activeLevel.grid.height} · Scroll zoom · Drag pan
               </span>
-              {hoveredTile && (
-                <span className="text-content-primary">
-                  [{hoveredTile.x}, {hoveredTile.y}]
+              {hoveredTile ? (
+                <span className="truncate text-content-primary tabular-nums">
+                  [{hoveredTile.x},{hoveredTile.y}]
                   {hoveredStation ? ` · ${hoveredStation.label ?? hoveredStation.kind}` : ''}
                   {hoveredStats && hoveredStats.visits > 0
-                    ? ` · ${hoveredStats.visits} visits · ${hoveredStats.tonnageKg.toLocaleString('en-US')} kg`
+                    ? ` · ${hoveredStats.visits}v · ${hoveredStats.tonnageKg.toLocaleString('en-US')} kg`
                     : ''}
+                </span>
+              ) : (
+                <span className="hidden truncate text-content-muted tabular-nums xl:inline">
+                  {activeLevel.grid.width}×{activeLevel.grid.height}m · Scroll zoom · Drag pan
                 </span>
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5">
-              <div role="group" aria-label="Architectural plan theme" className="flex items-center gap-1">
-                <Button
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <div role="group" aria-label="Architectural plan theme" className="inline-flex items-center">
+                <button
                   type="button"
-                  size="sm"
-                  variant={activeTheme === 'print' ? 'primary' : 'secondary'}
                   aria-pressed={activeTheme === 'print'}
                   onClick={() => handleSetTheme('print')}
+                  className={`${controlBase} px-2.5 py-1 ${activeTheme === 'print' ? controlActive : controlInactive}`}
                 >
                   Print
-                </Button>
-                <Button
+                </button>
+                <button
                   type="button"
-                  size="sm"
-                  variant={activeTheme === 'blueprint' ? 'primary' : 'secondary'}
                   aria-pressed={activeTheme === 'blueprint'}
                   onClick={() => handleSetTheme('blueprint')}
+                  className={`${controlBase} -ml-px px-2.5 py-1 ${activeTheme === 'blueprint' ? controlActive : controlInactive}`}
                 >
                   Blueprint
-                </Button>
+                </button>
               </div>
 
-              <Button
-                type="button"
-                size="sm"
-                variant={isGreyscale ? 'primary' : 'secondary'}
-                aria-pressed={isGreyscale}
-                onClick={handleToggleGreyscale}
-              >
-                <Contrast className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Greyscale</span>
-              </Button>
+              <span className="h-4 w-px bg-edge-default" aria-hidden="true" />
 
-              {gym.levels.length > 1 && (
-                <Button
+              <div role="group" aria-label="Plan view toggles" className="inline-flex items-center gap-1.5">
+                <button
                   type="button"
-                  size="sm"
-                  variant={isAllFloors ? 'primary' : 'secondary'}
-                  aria-pressed={isAllFloors}
-                  onClick={handleToggleAllFloors}
+                  aria-pressed={isGreyscale}
+                  onClick={handleToggleGreyscale}
+                  className={`${controlBase} px-2 py-1 ${isGreyscale ? controlActive : controlInactive}`}
                 >
-                  <Layers className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>All Floors</span>
-                </Button>
-              )}
+                  <Contrast className="h-3 w-3" aria-hidden="true" />
+                  <span>Greyscale</span>
+                </button>
 
-              <div role="group" aria-label="Zoom controls" className="flex items-center gap-1">
-                <Button
+                {gym.levels.length > 1 && (
+                  <button
+                    type="button"
+                    aria-pressed={isAllFloors}
+                    onClick={handleToggleAllFloors}
+                    className={`${controlBase} px-2 py-1 ${isAllFloors ? controlActive : controlInactive}`}
+                  >
+                    <Layers className="h-3 w-3" aria-hidden="true" />
+                    <span>All Floors</span>
+                  </button>
+                )}
+              </div>
+
+              <span className="h-4 w-px bg-edge-default" aria-hidden="true" />
+
+              <div role="group" aria-label="Zoom controls" className="inline-flex items-center">
+                <button
                   type="button"
-                  size="sm"
-                  variant="secondary"
                   aria-label="Zoom out"
                   onClick={() => handleStepZoom(-0.22)}
+                  className={`${controlBase} ${controlInactive} px-2 py-1`}
                 >
-                  <Minus className="h-3.5 w-3.5" aria-hidden="true" />
-                </Button>
-                <Button
+                  <Minus className="h-3 w-3" aria-hidden="true" />
+                </button>
+                <button
                   type="button"
-                  size="sm"
-                  variant="secondary"
                   aria-label="Fit floor plan to viewport"
                   onClick={handleResetView}
+                  className={`${controlBase} ${controlInactive} -ml-px px-2 py-1`}
                 >
-                  <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <Maximize2 className="h-3 w-3" aria-hidden="true" />
                   <span>Fit</span>
-                </Button>
-                <Button
+                </button>
+                <button
                   type="button"
-                  size="sm"
-                  variant="secondary"
                   aria-label="Zoom in"
                   onClick={() => handleStepZoom(0.22)}
+                  className={`${controlBase} ${controlInactive} -ml-px px-2 py-1`}
                 >
-                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                </Button>
+                  <Plus className="h-3 w-3" aria-hidden="true" />
+                </button>
               </div>
             </div>
           </div>
         )}
 
-        <div ref={containerRef} className="relative w-full overflow-hidden">
+        <div ref={containerRef} className="relative min-h-[460px] w-full overflow-hidden lg:min-h-[560px]">
           <canvas
             ref={internalCanvasRef}
             style={{ width: canvasSize.width, height: canvasSize.height }}

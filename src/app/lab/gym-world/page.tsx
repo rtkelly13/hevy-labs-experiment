@@ -1,5 +1,4 @@
-import { Badge, NoteBlock, PageHeader } from '@rtkelly-labs/design-system';
-import { Compass } from 'lucide-react';
+import { Badge, NoteBlock } from '@rtkelly-labs/design-system';
 import { ConnectionControls } from '@/components/ConnectionControls';
 import {
   GymWorldStudio,
@@ -40,6 +39,7 @@ export default async function GymWorldPage({ searchParams }: GymWorldPageProps) 
   const { context, snapshot, error } = labResult;
   const activeSnapshot = snapshot ?? buildDemoSnapshot();
   const usingFallbackPreview = snapshot === null;
+  const isDemo = usingFallbackPreview || activeSnapshot.mode === 'demo';
 
   const rawMode = readSingleParam(resolvedParams, 'mode')?.toLowerCase();
   const mode: StudioTab | undefined =
@@ -79,21 +79,22 @@ export default async function GymWorldPage({ searchParams }: GymWorldPageProps) 
       oauthReady={oauth.oauthReady}
       userLabel={activeSnapshot.user.name ?? activeSnapshot.user.username ?? null}
     >
-      <PageHeader
-        title="Architectural Gym Atlas"
-        subtitle="Multi-floor facility plans, Hevy spatial heatmaps, cross-gym routine porting, and two-way routine sync."
-        icon={Compass}
-        accent="primary"
-      >
-        <div className="mt-4 flex flex-wrap items-center gap-2">
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-edge-strong pb-2">
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h1 className="font-display text-xl font-bold tracking-tight text-content-primary sm:text-2xl">
+            Architectural Gym Atlas
+          </h1>
+          <p className="hidden font-mono text-xs text-content-muted sm:inline">
+            Multi-floor facility plans, Hevy heatmaps &amp; two-way routine sync
+          </p>
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
           <Badge accent="primary">GYMSPEC 0.1-BETA</Badge>
-          <Badge accent={usingFallbackPreview ? 'warning' : 'success'}>
-            {usingFallbackPreview
-              ? 'PREVIEWING DEMO DATA'
-              : `LIVE: ${activeSnapshot.mode.toUpperCase()}`}
+          <Badge accent={isDemo ? 'warning' : 'success'}>
+            {isDemo ? 'DEMO' : 'LIVE'}
           </Badge>
         </div>
-      </PageHeader>
+      </header>
 
       {error && (
         <NoteBlock type="warning" title="HEVY SYNC FALLBACK">
@@ -108,15 +109,12 @@ export default async function GymWorldPage({ searchParams }: GymWorldPageProps) 
       )}
 
       {usingFallbackPreview && !error && (
-        <NoteBlock type="tip" title="PREVIEWING SYNTHETIC SANDBOX">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <span>
-              Viewing Architectural Gym Atlas with deterministic 8-week demo workouts. Connect
-              Hevy to project your real sessions and push routines.
-            </span>
-            <ConnectionControls mode={context.mode} oauthReady={oauth.oauthReady} compact />
-          </div>
-        </NoteBlock>
+        <div className="flex flex-wrap items-center justify-between gap-2 border border-edge-subtle bg-surface-raised px-3 py-1.5 font-mono text-xs text-content-secondary">
+          <span>
+            Viewing deterministic 8-week demo workouts. Connect Hevy to sync real sessions.
+          </span>
+          <ConnectionControls mode={context.mode} oauthReady={oauth.oauthReady} compact />
+        </div>
       )}
 
       <GymWorldStudio initialSnapshot={activeSnapshot} initialParams={initialParams} />

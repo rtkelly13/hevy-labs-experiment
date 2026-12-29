@@ -1119,16 +1119,15 @@ export function StationTelemetryInspector({
                   value={selectedTemplateToPin}
                   onValueChange={setSelectedTemplateToPin}
                 />
-                <Button
+                <button
                   type="button"
-                  size="sm"
-                  variant="secondary"
                   disabled={!selectedTemplateToPin}
                   onClick={handlePin}
+                  className="inline-flex items-center justify-center gap-1.5 border border-edge-default bg-surface-base px-2.5 py-1.5 font-mono text-xs uppercase text-content-secondary transition-colors hover:border-edge-strong hover:text-content-primary disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
                 >
-                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                  <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <span>Pin Template to Station</span>
-                </Button>
+                </button>
               </div>
             )}
           </div>

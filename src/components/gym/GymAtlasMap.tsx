@@ -201,7 +201,10 @@ function buildPinHtml(params: {
   congestion?: GymAtlasCongestionSummary;
 }): string {
   const { gym, isActive, compatibilityScore, congestion } = params;
-  const safeName = escapeHtml(gym.name);
+  const labelText =
+    compatibilityScore !== undefined
+      ? `${Math.round(compatibilityScore)}%`
+      : `${gym.levels.length}F`;
   const scoreVar =
     compatibilityScore !== undefined
       ? getCompatibilityCssVar(compatibilityScore)
@@ -210,27 +213,20 @@ function buildPinHtml(params: {
   const containerBg = isActive ? 'var(--ds-accent-primary)' : 'var(--ds-surface-base)';
   const containerFg = isActive ? 'var(--ds-text-inverse)' : 'var(--ds-text-primary)';
   const leftStripe = isActive
-    ? '4px solid var(--ds-border-strong)'
-    : `4px solid ${scoreVar}`;
-
-  const scoreBadgeHtml =
-    compatibilityScore !== undefined
-      ? `<span style="display:inline-block;margin-left:6px;padding:1px 4px;background:${
-          isActive ? 'var(--ds-surface-base)' : scoreVar
-        };color:${
-          isActive ? 'var(--ds-text-primary)' : 'var(--ds-text-inverse)'
-        };font-size:9px;font-weight:900;letter-spacing:0.04em;">${Math.round(
-          compatibilityScore,
-        )}%</span>`
-      : '';
+    ? '3px solid var(--ds-border-strong)'
+    : `3px solid ${scoreVar}`;
+  const shadow = isActive
+    ? '3px 3px 0 var(--ds-shadow-color)'
+    : '2px 2px 0 var(--ds-shadow-color)';
+  const scale = isActive ? 'scale(1.12)' : 'scale(1)';
 
   const congestionDotHtml = congestion
-    ? `<span style="display:inline-block;width:6px;height:6px;margin-left:5px;background:${getCongestionCssVar(
+    ? `<span style="display:inline-block;width:5px;height:5px;margin-left:4px;background:${getCongestionCssVar(
         congestion.band,
-      )};border:1px solid var(--ds-border-strong);vertical-align:middle;"></span>`
+      )};border:1px solid var(--ds-border-strong);flex-shrink:0;"></span>`
     : '';
 
-  return `<div style="display:inline-flex;align-items:center;padding:3px 7px;border:2px solid var(--ds-border-strong);border-left:${leftStripe};background:${containerBg};color:${containerFg};font-family:var(--ds-font-mono),monospace;font-size:10px;font-weight:700;line-height:1.2;white-space:nowrap;box-shadow:3px 3px 0 var(--ds-shadow-color);">${safeName}${scoreBadgeHtml}${congestionDotHtml}</div>`;
+  return `<div style="display:inline-flex;align-items:center;justify-content:center;padding:2px 6px;border:2px solid var(--ds-border-strong);border-left:${leftStripe};background:${containerBg};color:${containerFg};font-family:var(--ds-font-mono),monospace;font-size:10px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.15;white-space:nowrap;box-shadow:${shadow};transform:translate(-50%,-50%) ${scale};">${labelText}${congestionDotHtml}</div>`;
 }
 
 function buildTooltipHtml(params: {
@@ -366,26 +362,32 @@ export function GymAtlasMap({
     if (!mapReady) return;
     let cancelled = false;
 
-    async function swapTiles() {
+    async function mountTiles() {
       const map = mapInstanceRef.current;
       if (!map) return;
       const L = await import('leaflet');
       if (cancelled || !mapInstanceRef.current) return;
 
-      if (tileLayerRef.current) {
-        tileLayerRef.current.remove();
+      if (!tileLayerRef.current) {
+        tileLayerRef.current = L.tileLayer(
+          'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+          {
+            attribution: '&copy; OpenStreetMap contributors',
+            maxZoom: 19,
+          },
+        ).addTo(map);
       }
-      const tileUrl =
-        level === 'midnight'
-          ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
-          : 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png';
-      tileLayerRef.current = L.tileLayer(tileUrl, {
-        attribution: '&copy; OpenStreetMap contributors &copy; CARTO',
-        maxZoom: 18,
-      }).addTo(map);
+
+      const tilePane = map.getPane('tilePane');
+      if (tilePane) {
+        tilePane.style.filter =
+          level === 'midnight'
+            ? 'invert(1) hue-rotate(180deg) brightness(0.88) contrast(0.95) saturate(0.75)'
+            : 'saturate(0.85) contrast(1.03)';
+      }
     }
 
-    void swapTiles();
+    void mountTiles();
     return () => {
       cancelled = true;
     };
@@ -449,21 +451,26 @@ export function GymAtlasMap({
           className: 'hevy-gym-atlas-pin',
           html: buildPinHtml({ gym, isActive, compatibilityScore, congestion }),
           iconSize: [0, 0],
-          iconAnchor: [16, 12],
+          iconAnchor: [0, 0],
         });
 
         const marker = L.marker([gym.location.lat, gym.location.lng], {
           icon,
+          alt: gym.name,
           zIndexOffset: isActive ? 500 : 0,
         });
 
         marker.bindTooltip(buildTooltipHtml({ gym, compatibilityScore, congestion }), {
+          permanent: false,
           direction: 'top',
           offset: [0, -14],
-          opacity: 0.96,
+          opacity: 0.98,
         });
 
-        marker.on('click', () => onSelectRef.current(gym.id));
+        marker.on('click', () => {
+          marker.openTooltip();
+          onSelectRef.current(gym.id);
+        });
         marker.addTo(markersGroup);
       }
 
