@@ -2,7 +2,7 @@ import type { ExteriorPropKind } from './exteriorModels';
 import type { LifterAppearance } from '@/lib/gym/motives';
 import type { GymStation } from '@/lib/gym/schema';
 import { hairMaterialFor, outfitMaterialFor, skinMaterialFor, VARIANT_SWAPS } from './gymModels';
-import { GYM_MATERIAL_RAMPS as ramps, type GymMaterialId as Paint } from './materials';
+import { ARCHITECTURAL_RAMPS as ramps, CLUB_INK, type GymMaterialId as Paint } from './materials';
 
 type Point = [number, number, number];
 export type ClubActor = {
@@ -13,10 +13,15 @@ export type ClubActor = {
 
 // Orthographic, camera-relative paths. The same local coordinates work in the
 // live canvas and in the still previews, including at intermediate orbit angles.
+//
+// The `club` direction renders a mature architectural cutaway: flat-shaded
+// facets, thin dark ink contours and slender 1:100 entourage figures instead of
+// airbrushed radial-gradient spheres and round-capped noodle limbs.
 export class ClubModel {
   private readonly sin: number;
   private readonly cos: number;
   private readonly lift: number;
+  private readonly ink: string;
   constructor(
     private c: CanvasRenderingContext2D,
     yaw: number,
@@ -25,57 +30,109 @@ export class ClubModel {
     this.sin = Math.sin(yaw);
     this.cos = Math.cos(yaw);
     this.lift = Math.sqrt(1 - squash * squash);
-    c.lineCap = 'round';
-    c.lineJoin = 'round';
+    c.lineCap = 'butt';
+    c.lineJoin = 'miter';
+    this.ink = CLUB_INK;
   }
 
   private screen([x, y, z]: Point): [number, number] {
     return [x * this.cos - y * this.sin, (x * this.sin + y * this.cos) * this.squash - z * this.lift];
   }
 
+  private discPoly(x: number, y: number, r: number, h: number, n: number) {
+    const c = this.c;
+    c.beginPath();
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      const px = x + Math.cos(a) * r;
+      const py = y + Math.sin(a) * h;
+      if (i) c.lineTo(px, py);
+      else c.moveTo(px, py);
+    }
+    c.closePath();
+  }
+
+  // Flat-shaded faceted disc: a single mid-tone fill, one flat highlight facet
+  // and a fine ink contour. No radial gradients.
   private oval(at: Point, r: number, h: number, mat: Paint) {
     const [x, y] = this.screen(at),
       c = this.c,
       p = ramps[mat];
-    c.save();
-    c.translate(x, y);
-    c.scale(r, h);
-    const g = c.createRadialGradient(-0.34, -0.53, 0.04, -0.24, -0.38, 1.48);
-    g.addColorStop(0, p[3]);
-    g.addColorStop(0.38, p[2]);
-    g.addColorStop(0.75, p[1]);
-    g.addColorStop(1, p[0]);
-    c.fillStyle = g;
-    c.beginPath();
-    c.arc(0, 0, 1, 0, Math.PI * 2);
+    const steps = Math.max(8, Math.round(Math.max(r, h) * 1.6));
+    this.discPoly(x, y, r, h, steps);
+    c.fillStyle = p[1];
     c.fill();
-    c.restore();
+    if (Math.min(r, h) >= 0.7) {
+      c.beginPath();
+      c.ellipse(x - r * 0.22, y - h * 0.3, r * 0.45, h * 0.4, 0, 0, Math.PI * 2);
+      c.fillStyle = p[2];
+      c.fill();
+      this.discPoly(x, y, r, h, steps);
+      c.lineWidth = 0.7;
+      c.strokeStyle = this.ink;
+      c.stroke();
+    }
   }
 
+  // Flat beam between two points: a crisp parallelogram fill, a hairline lit
+  // edge, and fine dark ink contours. Thin members read as crisp steel lines.
   private tube(a: Point, b: Point, width: number, mat: Paint) {
     const c = this.c,
       [x, y] = this.screen(a),
-      [u, v] = this.screen(b);
-    const length = Math.hypot(x - u, y - v);
+      [u, v] = this.screen(b),
+      p = ramps[mat];
+    const length = Math.hypot(u - x, v - y);
     if (length < 0.1) {
       this.oval(a, width / 2, width / 2, mat);
       return;
     }
-    const dx = (((y - v) / length) * width) / 2,
-      dy = (((u - x) / length) * width) / 2;
-    const sign = dx + dy > 0 ? 1 : -1;
-    const g = c.createLinearGradient(x + dx * sign, y + dy * sign, x - dx * sign, y - dy * sign);
-    const p = ramps[mat];
-    g.addColorStop(0, p[0]);
-    g.addColorStop(0.4, p[1]);
-    g.addColorStop(0.82, p[3]);
-    g.addColorStop(1, p[2]);
-    c.strokeStyle = g;
-    c.lineWidth = width;
+    const nx = -(v - y) / length,
+      ny = (u - x) / length,
+      w2 = width / 2;
+    const q: [number, number][] = [
+      [x + nx * w2, y + ny * w2],
+      [u + nx * w2, v + ny * w2],
+      [u - nx * w2, v - ny * w2],
+      [x - nx * w2, y - ny * w2],
+    ];
     c.beginPath();
-    c.moveTo(x, y);
-    c.lineTo(u, v);
-    c.stroke();
+    c.moveTo(q[0][0], q[0][1]);
+    c.lineTo(q[1][0], q[1][1]);
+    c.lineTo(q[2][0], q[2][1]);
+    c.lineTo(q[3][0], q[3][1]);
+    c.closePath();
+    c.fillStyle = p[1];
+    c.fill();
+    if (width >= 1.4) {
+      const top = q[0][1] + q[1][1] < q[2][1] + q[3][1] ? [q[0], q[1]] : [q[2], q[3]];
+      c.beginPath();
+      c.moveTo(top[0][0], top[0][1]);
+      c.lineTo(top[1][0], top[1][1]);
+      c.lineWidth = 0.6;
+      c.strokeStyle = p[3];
+      c.stroke();
+    }
+    if (width >= 0.7) {
+      c.strokeStyle = this.ink;
+      if (width >= 4) {
+        c.lineWidth = 0.8;
+        c.beginPath();
+        c.moveTo(q[0][0], q[0][1]);
+        c.lineTo(q[1][0], q[1][1]);
+        c.lineTo(q[2][0], q[2][1]);
+        c.lineTo(q[3][0], q[3][1]);
+        c.closePath();
+        c.stroke();
+      } else {
+        c.lineWidth = 0.6;
+        c.beginPath();
+        c.moveTo(q[0][0], q[0][1]);
+        c.lineTo(q[1][0], q[1][1]);
+        c.moveTo(q[3][0], q[3][1]);
+        c.lineTo(q[2][0], q[2][1]);
+        c.stroke();
+      }
+    }
   }
 
   private panel(at: Point, w: number, d: number, h: number, mat: Paint, r = 0.65) {
@@ -86,14 +143,16 @@ export class ClubModel {
       front = Math.sign(this.cos) || 1;
     const point = (i: number, j: number, k: number) =>
       this.screen([x + (i * right * w) / 2, y + (j * front * d) / 2, z + k * h]);
+    const lw = Math.min(1, Math.max(0.6, r * 0.45));
     const face = (points: [number, number][], shade: string) => {
       c.beginPath();
       c.moveTo(...points[0]);
       for (const pt of points.slice(1)) c.lineTo(...pt);
       c.closePath();
-      c.fillStyle = c.strokeStyle = shade;
-      c.lineWidth = r;
+      c.fillStyle = shade;
       c.fill();
+      c.lineWidth = lw;
+      c.strokeStyle = this.ink;
       c.stroke();
     };
     face([point(-1, 1, 0), point(1, 1, 0), point(1, 1, 1), point(-1, 1, 1)], p[2]);
@@ -106,22 +165,31 @@ export class ClubModel {
       c = this.c;
     const cos = axis === 'x' ? this.cos : -this.sin,
       sin = axis === 'x' ? this.sin : this.cos;
+    const p = ramps[paint];
     c.save();
     c.translate(x, y);
     c.rotate(Math.atan2(sin * this.squash, cos));
     c.scale(Math.max(0.37, Math.abs(sin * this.lift)), 1);
-    for (const [size, color] of [
-      [1, ramps[paint][0]],
-      [0.88, ramps[paint][2]],
-      [0.58, ramps[paint][1]],
-      [0.32, ramps[10][3]],
-      [0.16, ramps[9][1]],
-    ] as const) {
-      c.fillStyle = color;
-      c.beginPath();
-      c.arc(0, 0, r * size, 0, Math.PI * 2);
-      c.fill();
-    }
+    c.fillStyle = p[1];
+    c.beginPath();
+    c.arc(0, 0, r, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = ramps[10][2];
+    c.beginPath();
+    c.arc(0, 0, r * 0.34, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = this.ink;
+    c.beginPath();
+    c.arc(0, 0, r * 0.14, 0, Math.PI * 2);
+    c.fill();
+    c.lineWidth = 0.7;
+    c.strokeStyle = this.ink;
+    c.beginPath();
+    c.arc(0, 0, r, 0, Math.PI * 2);
+    c.stroke();
+    c.beginPath();
+    c.arc(0, 0, r * 0.34, 0, Math.PI * 2);
+    c.stroke();
     c.restore();
   }
 
@@ -138,99 +206,96 @@ export class ClubModel {
       hair = hairMaterialFor(look.hair),
       shirt = outfitMaterialFor(look.outfit);
     const walk = motion === 'walk',
+      curl = motion === 'curl',
       press = motion === 'train';
-    const stride = walk ? Math.sin(phase) * 2.85 : 0;
-    const bob = walk ? Math.abs(Math.cos(phase)) * 0.7 : Math.cos(phase) * 0.28;
-    const lift = 18.8 - 5.7 * Math.cos(phase);
+    const stride = walk ? Math.sin(phase) * 2.1 : 0;
+    const bob = walk ? Math.abs(Math.cos(phase)) * 0.4 : Math.cos(phase) * 0.16;
     const nearer = this.sin >= 0 ? 1 : -1;
+
+    // Slender architectural-scale entourage figure: natural ~1:7 head-to-body
+    // ratio, faceless crisp silhouette on thin limbs.
+    const hipZ = 8 + bob;
+    const shoulderZ = 12.4 + bob;
+    const headZ = 15.1 + bob;
+    const headR = 1.12;
+
+    const leg = (side: number) => {
+      const x = 0.66 * side;
+      const y = walk ? stride * side : 0;
+      this.tube([x, 0, hipZ], [x, y, 1.5], 1.05, 28);
+      this.tube([x, y, 1.5], [x, y + (y >= 0 ? 0.9 : 0.5), 0.4], 1.05, 29);
+    };
     const arm = (side: number) => {
-      const bend = (1 - side * Math.cos(phase)) / 2;
-      const hand: Point = press
-        ? [side * 5, 4, lift]
-        : walk
-          ? [side * 4, -stride * side, 8 + bob]
-          : [side * 4.4, 2.2 + bend * 2.1, 7 + bend * 6];
-      const elbow: Point = press
-        ? [side * (6.4 - Math.min(1, lift / 24)), 2, lift * 0.6 + 4]
-        : [side * 4.5, walk ? -stride * side * 0.45 : 0, 10 + bob];
-      this.tube([side * 3.1, 0, 13 + bob], elbow, 2.45, skin);
-      this.tube(elbow, hand, 2.1, skin);
-      this.oval(hand, 1.23, 1.32, skin);
-      if (motion === 'curl') {
-        const [x, y, z] = hand;
-        this.tube([x - 1.8, y, z], [x + 1.8, y, z], 1, 10);
-        for (const dx of [-1.6, 1.6]) this.oval([x + dx, y, z], 1, 1.5, 9);
+      const x = 1.42 * side;
+      let elbow: Point;
+      let hand: Point;
+      if (press) {
+        elbow = [x * 1.22, 0, 10.9 + bob];
+        hand = [x * 1.05, 0, 13.6 + bob];
+      } else if (curl) {
+        elbow = [x * 1.12, 0, 11.8 + bob];
+        hand = [x * 0.85, 0, 13.4 + bob];
+      } else {
+        const swing = walk ? stride * side * 0.4 : 0;
+        elbow = [x * 1.12, swing, 10.9 + bob];
+        hand = [x * 1.25, swing, 9.3 + bob];
+      }
+      this.tube([x * 1.04, 0, shoulderZ], elbow, 0.8, skin);
+      this.tube(elbow, hand, 0.68, skin);
+      this.oval(hand, 0.52, 0.6, skin);
+      if (curl) {
+        const [hx, hy, hz] = hand;
+        this.tube([hx - 1.05, hy, hz], [hx + 1.05, hy, hz], 0.5, 10);
+        this.oval([hx - 1.2, hy, hz], 0.78, 0.78, 13);
+        this.oval([hx + 1.2, hy, hz], 0.78, 0.78, 13);
       }
     };
-    if (press && this.cos < 0) this.bar(4, lift, 2.65, 13);
-    for (const s of [-nearer, nearer]) {
-      const x = 1.65 * s,
-        y = stride * s;
-      this.tube([x, 0, 8 + bob], [x, y, 1.8], 2.25, skin);
-      this.tube([x, y, 1.6], [x, y, 3.2], 2.35, 29);
-      this.tube([x, y - 0.55, 1.1], [x, y + 1.65, 1.1], 2.3, 29);
-      this.tube([x, 0, 8 + bob], [x, y * 0.5, 5.6], 3.2, 28);
-    }
+
     arm(-nearer);
-    this.oval([0, 0, 8 + bob], 3.35, 2.5, 28);
-    this.tube([0, 0, 10 + bob], [0, 0, 12.8 + bob], 6.35, shirt);
-    this.oval([0, 0, 13 + bob], 4.1, 2.45, shirt);
-    if (this.cos > 0) this.tube([-0.85, 3, 12 + bob], [0.75, 3, 13 + bob], 0.85, 29);
-    this.oval([0, 0, 15.4 + bob], 1.9, 2.1, skin);
-    const head = 19.5 + bob;
-    this.oval([0, 0, head], 4.65, 5.05, skin);
-    for (const s of [-1, 1]) {
-      if (s * this.sin > -0.2) this.oval([s * 4.35, 0, head], 1.05, 1.26, skin);
-      if (this.cos + s * this.sin * 0.36 > 0.1) this.oval([s * 1.75, 4.04, head + 0.25], 0.48, 0.92, 28);
+    leg(-nearer);
+
+    // Torso (flat-shaded block) + pelvis + neck + head silhouette.
+    this.panel([0, 0, hipZ + 1.2], 2.15, 1.25, shoulderZ - hipZ - 1.6, shirt);
+    this.oval([0, 0, hipZ + 0.5], 1.85, 1.05, 28);
+    this.tube([0, 0, shoulderZ + 0.3], [0, 0, shoulderZ + 1.3], 0.7, skin);
+    this.oval([0, 0, headZ], headR * 1.32, headR * 1.48, skin);
+
+    // Hair as a flat cap over the crown (kept crisp, no floating accessory).
+    if (look.hair === 'buzz') {
+      this.oval([0, -0.12, headZ + headR * 0.95], headR * 1.38, headR * 0.5, hair);
+    } else {
+      this.oval([0, -0.16, headZ + headR * 1.02], headR * 1.42, headR * 0.92, hair);
     }
-    if (this.cos > 0.06) this.oval([0, 4.62, head - 0.38], 0.78, 0.68, skin);
-    const buzz = look.hair === 'buzz';
-    this.oval([0, -0.48, head + 2.95], 4.95, buzz ? 2.65 : 3.66, hair);
-    if (this.cos < 0) this.oval([0, -1.75, head + 1.3], 4.55, 4.5, hair);
-    if (!buzz) {
-      this.oval([-1.65, 1.52, head + 4.2], 3.5, 2.48, hair);
-      this.oval([1.75, 1.15, head + 4.3], 2.8, 2.32, hair);
-    }
-    if (look.accessory === 'gold_crown') {
-      this.panel([0, 0, head + 5.1], 6, 5, 1.6, 30);
-      for (const s of [-1, 0, 1]) this.oval([s * 3, 1.8, head + 7], 0.85, 1.6, 30);
-    } else if (look.accessory !== 'none') {
-      const c = this.c;
-      c.lineWidth = 1.4;
-      c.strokeStyle = ramps[look.accessory === 'headband_teal' ? 18 : 13][2];
-      c.beginPath();
-      c.ellipse(...this.screen([0, 0, head + 3]), 4.98, 4.5 * this.squash, 0, 0, Math.PI);
-      c.stroke();
-    }
+
+    leg(nearer);
     arm(nearer);
-    if (press && this.cos >= 0) this.bar(4, lift, 2.65, 13);
   }
 
   private tree(small: boolean, seed: number) {
     if (small) {
-      this.panel([0, 0, 0], 12, 7, 3.8, 41);
-      for (let i = -1; i <= 1; i++) this.oval([i * 4, 0, 6], 4.3, 4.2 - i * 0.6, i === 0 ? 22 : 43);
+      this.panel([0, 0, 0], 12, 7, 2.6, 41);
+      this.oval([-2.6, 0, 4.2], 3.6, 3.1, 43);
+      this.oval([2.7, 0, 4.6], 3.8, 3.3, 22);
+      this.oval([0, 0, 6.3], 3.3, 2.9, 42);
       return;
     }
-    this.panel([0, 0, 0], 13, 13, 0.75, 41);
-    this.panel([0, 0, 0.7], 11, 11, 0.4, 43);
-    this.tube([0, 0, 1], [0, 0, 26], 3.95, 8);
-    this.tube([0, 0, 10], [7, 2, 21], 2.3, 8);
-    this.tube([0, 0, 14], [-6, 1, 21], 2.6, 8);
-    const crown = seed % 3;
-    if (crown === 1) {
-      this.oval([0, 0, 24], 10.2, 14, 43);
-      this.oval([0, 0, 30], 9.8, 14, 22);
-      this.oval([-1, 0, 37], 6.8, 9, 42);
-      return;
+    this.panel([0, 0, 0], 11, 11, 0.9, 9);
+    this.panel([0, 0, 0.9], 6, 6, 0.5, 8);
+    this.tube([0, 0, 1.4], [0, 0, 17], 1.15, 8);
+    this.tube([0, 0, 9], [4, 1, 13], 0.7, 8);
+    this.tube([0, 0, 10], [-3.5, -1, 14], 0.7, 8);
+    if (seed % 3 === 1) {
+      // Layered conical canopy ascending to a point.
+      this.oval([0, 0, 16], 6.5, 4.2, 43);
+      this.oval([0, 0, 20], 5.4, 3.9, 22);
+      this.oval([0, 0, 23.6], 4.0, 3.2, 42);
+    } else {
+      // Broad tiered flat canopy.
+      this.oval([0, 0, 15], 8.2, 4.4, 43);
+      this.oval([-2.2, 0, 18.5], 6.4, 4.0, 22);
+      this.oval([2.4, 0, 19], 6.0, 3.8, 42);
+      this.oval([0, 0, 22], 5.0, 3.4, seed % 3 === 0 ? 22 : 42);
     }
-    this.oval([0, 0, 23], 13.8, 12.7, 43);
-    this.oval([-5, -3, 27], 10.6, 11.7, 22);
-    this.oval([6, 2, 26], 9.6, 10.5, 22);
-    this.oval([-2, 0, 32], 10, 9.6, crown === 0 ? 22 : 42);
-    this.oval([6, -2, 32], 6.9, 6.8, 42);
-    this.oval([-7, 3, 29], 7.3, 7.5, 22);
-    this.oval([-3, 2, 36], 6.5, 6.1, 42);
   }
 
   private car(mat: Paint, suv: boolean) {
