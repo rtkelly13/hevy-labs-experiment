@@ -70,12 +70,45 @@ function applyVariantToGrid(grid: VoxelGrid, variant: StationVariant): VoxelGrid
   for (let i = 0; i < mats.length; i++) {
     const m = mats[i] as GymMaterialId;
     if (m === M.IRON) mats[i] = swap.iron;
+    else if (m === M.CHROME) mats[i] = swap.chrome;
+    else if (m === M.HEADBAND) mats[i] = swap.accent;
     else if (m === M.LEATHER) mats[i] = swap.leather;
     else if (m === M.FOAM && variant !== 'boutique_teal') mats[i] = swap.leather;
     else if (m === M.TRIM && variant === 'stealth_black') mats[i] = M.IRON;
     else if (m === M.TRIM && variant === 'boutique_teal') mats[i] = M.BOUTIQUE_CREAM;
   }
   return grid;
+}
+
+function barbell(g: VoxelGrid, y: number, z: number, plate: GymMaterialId, inner: GymMaterialId) {
+  for (const x of [1, 14]) {
+    g.plateDiscX(x, y, z, 3.05, plate);
+    g.plateDiscX(x === 1 ? 2 : 13, y, z, 2.7, inner);
+    g.set(x, y, z + 2, M.WATER_WHITE);
+  }
+  g.box(0, y, z, 15, y, z, M.CHROME);
+  for (const x of [0, 5, 10, 15]) g.set(x, y, z, M.WATER_WHITE);
+  for (const x of [4, 6, 9, 11]) g.set(x, y, z, M.CONCRETE);
+}
+
+function weightStack(g: VoxelGrid, x: number, y: number) {
+  g.box(x - 2, y - 2, 0, x + 2, y + 2, 1, M.IRON);
+  for (const dx of [-2, 2]) {
+    g.box(x + dx, y - 1, 2, x + dx, y - 1, 19, M.CHROME);
+    g.box(x + dx, y + 1, 2, x + dx, y + 1, 18, M.IRON);
+  }
+  for (let z = 2; z <= 12; z += 2) {
+    g.box(x - 2, y - 2, z, x + 2, y + 2, z, M.RUBBER);
+    g.box(x - 1, y - 1, z + 1, x + 1, y + 1, z + 1, M.LEATHER_DARK);
+    g.set(x, y + 2, z, z === 8 ? M.PLATE_YELLOW : M.CHROME);
+    g.set(x, y - 2, z, z === 8 ? M.PLATE_YELLOW : M.CHROME);
+  }
+  g.box(x, y, 13, x, y, 19, M.CHROME);
+  g.box(x - 2, y - 2, 18, x + 2, y + 2, 19, M.IRON);
+  for (const dx of [-1, 1]) {
+    g.plateDiscX(x + dx, y, 20, 2, M.RUBBER);
+    g.set(x + dx, y, 20, M.PLATE_YELLOW);
+  }
 }
 
 function buildStationGrid(kind: StationKind): VoxelGrid {
@@ -96,11 +129,14 @@ function buildStationGrid(kind: StationKind): VoxelGrid {
       g.box(12, 2, 19, 13, 13, 20, M.IRON);
       g.box(3, 3, 7, 3, 12, 7, M.CHROME);
       g.box(12, 3, 7, 12, 12, 7, M.CHROME);
-      g.box(0, 11, 12, 15, 11, 12, M.CHROME);
-      g.plateDiscX(1, 11, 12, 2.6, M.PLATE_RED);
-      g.plateDiscX(14, 11, 12, 2.6, M.PLATE_RED);
-      g.plateDiscX(2, 11, 12, 2.0, M.PLATE_BLUE);
-      g.plateDiscX(13, 11, 12, 2.0, M.PLATE_BLUE);
+      for (const x of [2, 13]) {
+        for (let z = 3; z < 19; z += 3) g.set(x, 13, z, M.RUBBER);
+        g.box(x, 10, 11, x, 13, 11, M.HEADBAND);
+        g.plateDiscX(x === 2 ? 1 : 14, 3, 5, 2.8, M.PLATE_BLUE);
+        g.plateDiscX(x === 2 ? 1 : 14, 3, 11, 2.6, M.PLATE_GREEN);
+      }
+      g.box(5, 12, 19, 10, 13, 20, M.HEADBAND);
+      barbell(g, 11, 12, M.PLATE_RED, M.PLATE_BLUE);
       return g;
     }
 
@@ -113,9 +149,9 @@ function buildStationGrid(kind: StationKind): VoxelGrid {
       g.box(3, 3, 0, 4, 4, 12, M.IRON);
       g.box(11, 3, 0, 12, 4, 12, M.IRON);
       g.box(3, 3, 0, 12, 4, 1, M.IRON);
-      g.box(0, 4, 11, 15, 4, 11, M.CHROME);
-      g.plateDiscX(1, 4, 11, 2.4, M.PLATE_BLUE);
-      g.plateDiscX(14, 4, 11, 2.4, M.PLATE_BLUE);
+      barbell(g, 4, 11, M.PLATE_BLUE, M.PLATE_YELLOW);
+      g.box(6, 10, 6, 9, 10, 6, M.LEATHER_DARK);
+      g.box(5, 12, 0, 10, 13, 0, M.RUBBER);
       return g;
     }
 
@@ -138,11 +174,8 @@ function buildStationGrid(kind: StationKind): VoxelGrid {
       const g = new VoxelGrid(16, 16, 10);
       g.box(0, 1, 0, 15, 14, 1, M.RUBBER);
       g.box(4, 2, 0, 11, 13, 1, M.WOOD);
-      g.box(1, 7, 4, 14, 7, 4, M.CHROME);
-      g.plateDiscX(2, 7, 4, 2.6, M.PLATE_RED);
-      g.plateDiscX(13, 7, 4, 2.6, M.PLATE_RED);
-      g.plateDiscX(3, 7, 4, 2.3, M.PLATE_YELLOW);
-      g.plateDiscX(12, 7, 4, 2.3, M.PLATE_YELLOW);
+      for (const x of [4, 7, 11]) g.box(x, 2, 1, x, 13, 1, M.TRIM);
+      barbell(g, 7, 5, M.PLATE_RED, M.PLATE_YELLOW);
       return g;
     }
 
@@ -156,9 +189,8 @@ function buildStationGrid(kind: StationKind): VoxelGrid {
       g.box(12, 10, 0, 13, 11, 21, M.CHROME);
       g.box(2, 4, 20, 13, 11, 21, M.IRON);
       // Counterbalanced Smith bar at mid-height
-      g.box(0, 9, 11, 15, 9, 11, M.CHROME);
-      g.plateDiscX(1, 9, 11, 2.4, M.PLATE_GREEN);
-      g.plateDiscX(14, 9, 11, 2.4, M.PLATE_GREEN);
+      g.box(4, 6, 20, 11, 10, 21, M.AIR);
+      barbell(g, 9, 11, M.PLATE_GREEN, M.PLATE_YELLOW);
       // Side plate storage pins
       g.plateDiscX(1, 4, 6, 2.0, M.PLATE_BLUE);
       g.plateDiscX(14, 4, 6, 2.0, M.PLATE_BLUE);
@@ -183,28 +215,31 @@ function buildStationGrid(kind: StationKind): VoxelGrid {
     }
 
     case 'cable_tower': {
-      const g = new VoxelGrid(16, 16, 22);
-      g.box(1, 5, 0, 4, 10, 20, M.IRON);
-      g.box(11, 5, 0, 14, 10, 20, M.IRON);
-      g.box(1, 6, 19, 14, 9, 21, M.CHROME);
-      for (let z = 2; z <= 13; z += 2) {
-        g.box(2, 6, z, 3, 9, z, M.PLATE_YELLOW);
-        g.box(12, 6, z, 13, 9, z, M.PLATE_YELLOW);
+      const g = new VoxelGrid(16, 16, 24);
+      for (const x of [3, 12]) {
+        weightStack(g, x, 5);
+        g.box(x - 1, 6, 0, x + 1, 14, 1, M.IRON);
+        g.box(x, 6, 19, x, 11, 19, M.CHROME);
+        g.box(x, 11, 5, x, 11, 19, M.RUBBER);
+        for (const z of [5, 18]) {
+          g.plateDiscX(x, 11, z, 1.8, M.HEADBAND);
+          g.set(x, 11, z, M.CHROME);
+        }
+        g.box(x, 11, 12, x, 13, 12, M.CHROME);
+        g.box(x - 1, 13, 11, x + 1, 13, 11, M.RUBBER);
       }
-      g.box(4, 7, 8, 5, 8, 10, M.CHROME);
-      g.box(10, 7, 8, 11, 8, 10, M.CHROME);
+      g.box(2, 4, 21, 13, 6, 22, M.IRON);
+      g.box(6, 6, 21, 9, 6, 22, M.HEADBAND);
       return g;
     }
-
     case 'lat_pulldown': {
-      const g = new VoxelGrid(16, 16, 21);
-      g.box(5, 2, 0, 10, 6, 19, M.IRON);
-      for (let z = 2; z <= 12; z += 2) {
-        g.box(6, 3, z, 9, 5, z, M.BRASS);
-      }
-      g.box(7, 4, 18, 8, 12, 19, M.CHROME);
-      g.box(3, 11, 15, 12, 11, 15, M.CHROME);
-      g.box(7, 11, 16, 8, 11, 18, M.IRON);
+      const g = new VoxelGrid(16, 16, 23);
+      weightStack(g, 7, 4);
+      g.box(7, 4, 19, 8, 12, 20, M.CHROME);
+      g.box(7, 11, 15, 7, 11, 19, M.RUBBER);
+      g.box(2, 11, 15, 13, 11, 15, M.CHROME);
+      for (const x of [1, 12]) g.box(x, 11, 14, x + 2, 11, 14, M.RUBBER);
+      g.box(7, 5, 0, 8, 11, 1, M.IRON);
       g.box(6, 10, 0, 9, 13, 4, M.IRON);
       g.box(6, 9, 4, 9, 13, 5, M.LEATHER);
       g.box(5, 8, 7, 10, 9, 8, M.LEATHER_DARK);
@@ -218,10 +253,16 @@ function buildStationGrid(kind: StationKind): VoxelGrid {
       g.box(1, 5, 3, 14, 10, 4, M.IRON);
       g.box(1, 4, 7, 14, 8, 8, M.IRON);
       for (const x of [3, 6, 9, 12]) {
-        g.box(x - 1, 8, 5, x, 10, 6, M.CHROME);
-        g.set(x, 9, 5, M.IRON);
-        g.box(x - 1, 5, 9, x, 7, 10, M.CHROME);
-        g.set(x, 6, 9, M.IRON);
+        for (const [y, z] of [
+          [9, 5],
+          [5, 9],
+        ]) {
+          g.box(x, y - 1, z, x, y + 1, z, M.CHROME);
+          for (const end of [y - 2, y + 2]) {
+            g.box(x - 1, end, z, x, end, z + 1, M.RUBBER);
+            g.set(x, end, z, x < 7 ? M.PLATE_YELLOW : M.HEADBAND);
+          }
+        }
       }
       return g;
     }
@@ -262,8 +303,10 @@ function buildStationGrid(kind: StationKind): VoxelGrid {
       g.box(2, 2, 0, 13, 13, 1, M.IRON);
       g.box(5, 9, 2, 10, 13, 4, M.LEATHER);
       g.box(5, 11, 4, 10, 13, 7, M.LEATHER);
-      g.box(4, 3, 2, 5, 9, 10, M.CHROME);
-      g.box(10, 3, 2, 11, 9, 10, M.CHROME);
+      for (let i = 0; i < 9; i++) {
+        for (const x of [4, 11]) g.box(x, 11 - i, 2 + i, x, 12 - i, 3 + i, M.CHROME);
+      }
+      for (let i = 0; i < 4; i++) g.box(5, 7, 8 + i * 2, 10, 7, 8 + i * 2, M.RUBBER);
       g.box(4, 4, 9, 11, 6, 14, M.IRON);
       g.plateDiscX(2, 5, 11, 2.3, M.PLATE_GREEN);
       g.plateDiscX(13, 5, 11, 2.3, M.PLATE_GREEN);
@@ -283,7 +326,11 @@ function buildStationGrid(kind: StationKind): VoxelGrid {
       // Front flywheel fan cage
       g.plateDiscX(7, 3, 5, 2.8, M.IRON);
       g.plateDiscX(8, 3, 5, 2.8, M.IRON);
-      g.set(7, 3, 5, M.CHROME);
+      for (const x of [6, 9]) {
+        g.plateDiscX(x, 3, 5, 2, M.CONCRETE);
+        g.set(x, 3, 5, M.HEADBAND);
+      }
+      g.box(5, 6, 3, 10, 7, 4, M.RUBBER);
       // Glowing PM5 erg monitor arm
       g.box(7, 4, 7, 8, 5, 10, M.IRON);
       g.box(6, 5, 9, 9, 5, 10, M.SCREEN, VOXEL_FLAG_EMISSIVE);
@@ -299,13 +346,20 @@ function buildStationGrid(kind: StationKind): VoxelGrid {
       g.box(3, 2, 9, 4, 7, 10, M.IRON);
       g.box(11, 2, 9, 12, 7, 10, M.IRON);
       g.box(3, 1, 12, 12, 4, 15, M.IRON);
-      g.box(4, 4, 13, 11, 4, 14, M.SCREEN, VOXEL_FLAG_EMISSIVE);
+      g.box(5, 4, 13, 10, 4, 14, M.SCREEN, VOXEL_FLAG_EMISSIVE);
+      for (const x of [3, 12]) {
+        g.box(x, 5, 2, x, 13, 2, M.HEADBAND);
+        g.box(x, 7, 10, x, 10, 10, M.RUBBER);
+      }
+      for (let y = 5; y <= 13; y += 3) g.box(5, y, 2, 10, y, 2, M.LEATHER_DARK);
       return g;
     }
 
     case 'ab_mat': {
       const g = new VoxelGrid(16, 16, 7);
       g.box(2, 1, 0, 13, 14, 1, M.FOAM);
+      for (const y of [2, 13]) g.box(3, y, 1, 12, y, 1, M.BOUTIQUE_CREAM);
+      g.box(3, 11, 2, 10, 12, 3, M.BOUTIQUE_CREAM);
       g.plateDiscX(7, 8, 3, 2.0, M.PLATE_RED);
       g.plateDiscX(8, 8, 3, 2.0, M.PLATE_RED);
       g.box(5, 8, 3, 10, 8, 3, M.CHROME);
@@ -316,7 +370,9 @@ function buildStationGrid(kind: StationKind): VoxelGrid {
       const g = new VoxelGrid(16, 16, 18);
       // Counter base + butcher-block top
       g.box(1, 3, 0, 14, 12, 8, M.IRON);
-      g.box(1, 3, 8, 14, 12, 9, M.WOOD);
+      g.box(0, 2, 8, 15, 13, 9, M.WOOD);
+      for (let x = 2; x <= 14; x += 2) g.box(x, 12, 1, x, 12, 7, M.TRIM);
+      g.box(2, 13, 6, 13, 13, 6, M.SCREEN, VOXEL_FLAG_EMISSIVE);
       // Two blenders (berry pink + matcha green!)
       g.box(3, 5, 10, 5, 7, 11, M.CHROME);
       g.cylinder(4, 6, 1.3, 11, 14, M.SMOOTHIE_PINK, VOXEL_FLAG_EMISSIVE);
@@ -335,7 +391,8 @@ function buildStationGrid(kind: StationKind): VoxelGrid {
       // Recessed door fronts + chrome vents/handles
       for (const x of [2, 6, 10]) {
         g.box(x, 10, 1, x + 2, 10, 19, M.LEATHER);
-        g.box(x, 10, 16, x + 2, 10, 17, M.CHROME);
+        for (const z of [3, 15, 17]) g.box(x, 10, z, x + 2, 10, z, M.RUBBER);
+        g.set(x + 1, 10, 13, M.WATER_WHITE);
         g.set(x + 2, 11, 10, M.CHROME);
       }
       return g;
@@ -347,15 +404,22 @@ function buildStationGrid(kind: StationKind): VoxelGrid {
       g.box(3, 4, 0, 12, 11, 17, M.IRON);
       // Glowing equalizer strip + twin speaker cones
       g.box(4, 11, 14, 11, 11, 15, M.SCREEN, VOXEL_FLAG_EMISSIVE);
-      g.cylinder(8, 11, 2.3, 8, 12, M.CHROME);
-      g.cylinder(8, 11, 2.6, 2, 6, M.LEATHER);
+      for (const z of [4, 10]) {
+        for (let x = -3; x <= 3; x++)
+          for (let dz = -3; dz <= 3; dz++) {
+            const r = x * x + dz * dz;
+            if (r <= 9) g.set(x + 8, 12, z + dz, r <= 1 ? M.HEADBAND : r < 7 ? M.RUBBER : M.CHROME);
+          }
+      }
       return g;
     }
 
     case 'front_desk': {
       const g = new VoxelGrid(16, 16, 15);
       g.box(1, 3, 0, 14, 12, 9, M.WOOD);
-      g.box(1, 3, 9, 14, 12, 10, M.TRIM);
+      g.box(0, 2, 9, 15, 13, 10, M.TRIM);
+      for (let x = 2; x < 15; x += 3) g.box(x, 12, 1, x, 12, 8, M.TRIM);
+      g.box(4, 13, 6, 11, 13, 7, M.HEADBAND);
       g.box(5, 6, 10, 10, 7, 14, M.IRON);
       g.box(6, 7, 11, 9, 7, 13, M.SCREEN, VOXEL_FLAG_EMISSIVE);
       return g;
@@ -365,7 +429,10 @@ function buildStationGrid(kind: StationKind): VoxelGrid {
       const g = new VoxelGrid(16, 16, 18);
       g.box(5, 5, 0, 10, 10, 10, M.WATER_WHITE);
       g.box(6, 10, 6, 9, 10, 8, M.IRON);
+      g.set(6, 11, 8, M.PLATE_RED);
+      g.set(9, 11, 8, M.PLATE_BLUE);
       g.cylinder(8, 8, 2.6, 11, 16, M.WATER_JUG);
+      g.box(7, 10, 13, 7, 10, 15, M.MIRROR);
       g.cylinder(8, 8, 1.5, 16, 17, M.WATER_JUG);
       return g;
     }
@@ -376,7 +443,7 @@ function buildStationGrid(kind: StationKind): VoxelGrid {
       g.cylinder(8, 8, 3.6, 5, 6, M.TERRACOTTA);
       g.ellipsoid(8, 8, 10, 4.2, 4.2, 3.8, M.FOLIAGE, 11);
       g.ellipsoid(6, 9, 13, 3.0, 3.0, 2.8, M.FOLIAGE, 23);
-      g.ellipsoid(10, 7, 14, 2.8, 2.8, 2.8, M.FOLIAGE, 37);
+      g.ellipsoid(10, 7, 14, 2.8, 2.8, 2.8, 42, 37);
       return g;
     }
 
@@ -385,6 +452,12 @@ function buildStationGrid(kind: StationKind): VoxelGrid {
       g.box(1, 7, 0, 14, 8, 21, M.TRIM);
       g.box(2, 8, 1, 13, 8, 20, M.MIRROR);
       g.box(2, 7, 1, 13, 7, 20, M.MIRROR);
+      for (let z = 2; z < 21; z++)
+        for (const d of [2, 5, 6]) {
+          const x = d + Math.floor((20 - z) / 2);
+          if (x < 14) g.box(x, 7, z, x, 8, z, M.WATER_WHITE);
+        }
+      g.box(1, 6, 1, 14, 9, 2, M.IRON);
       return g;
     }
   }
@@ -442,56 +515,79 @@ function outfitMaterialFor(outfit: LifterAppearance['outfit']): GymMaterialId {
 function buildCustomAvatarStack(
   key: string,
   appearance: LifterAppearance,
-  mode: 'walk' | 'train',
+  mode: 'walk' | 'train' | 'curl',
   frame: 0 | 1,
 ): BakedVoxelStack {
-  const g = new VoxelGrid(14, 14, 22);
-  const skinMat = skinMaterialFor(appearance.skin);
-  const hairMat = hairMaterialFor(appearance.hair);
-  const shirtMat = outfitMaterialFor(appearance.outfit);
-
-  const leftY = mode === 'walk' ? (frame === 0 ? 5 : 8) : 6;
-  const rightY = mode === 'walk' ? (frame === 0 ? 8 : 5) : 6;
-  g.box(4, leftY, 0, 5, leftY + 1, 1, M.SHOE);
-  g.box(4, leftY, 2, 5, leftY + 1, 5, M.SHORTS);
-  g.box(8, rightY, 0, 9, rightY + 1, 1, M.SHOE);
-  g.box(8, rightY, 2, 9, rightY + 1, 5, M.SHORTS);
-
-  // Torso tank top
-  g.box(4, 5, 5, 9, 8, 11, shirtMat);
-
-  // Arms + optional barbell lift
-  if (mode === 'train') {
-    const liftZ = frame === 0 ? 15 : 18;
-    g.box(2, 6, 10, 3, 7, liftZ, skinMat);
-    g.box(10, 6, 10, 11, 7, liftZ, skinMat);
-    g.box(0, 6, liftZ, 13, 6, liftZ, M.CHROME);
-    g.plateDiscX(1, 6, liftZ, 1.6, M.PLATE_RED);
-    g.plateDiscX(12, 6, liftZ, 1.6, M.PLATE_RED);
-  } else {
-    g.box(2, 6, 6, 3, 7, 10, skinMat);
-    g.box(10, 6, 6, 11, 7, 10, skinMat);
+  const g = new VoxelGrid(18, 16, 26);
+  const skin = skinMaterialFor(appearance.skin);
+  const hair = hairMaterialFor(appearance.hair);
+  const shirt = outfitMaterialFor(appearance.outfit);
+  const training = mode === 'train';
+  const lift = frame ? 22 : 13;
+  for (const side of [-1, 1]) {
+    const x = side === -1 ? 6 : 10;
+    const stride = mode !== 'walk' ? 0 : side * (frame ? 2 : -2);
+    g.box(x, 6 + stride, 0, x + 1, 9 + stride, 1, M.SHOE);
+    g.box(x, 6 + stride, 1, x + 1, 6 + stride, 1, shirt);
+    g.box(x, 6 + stride, 2, x + 1, 7 + stride, 3, skin);
+    g.box(x, 6 + stride / 2, 4, x + 1, 8 + stride / 2, 6, M.SHORTS);
+    const arm = side === -1 ? 3 : 13;
+    g.box(arm, 6, 10, arm + 1, 8, 12, skin);
+    if (training) {
+      g.box(arm, 8, 11, arm + 1, 10, 13, skin);
+      g.box(arm, 10, 13, arm + 1, 11, lift, skin);
+      g.box(arm, 10, lift - 2, arm + 1, 11, lift - 2, M.SHORTS);
+    } else if (mode === 'curl') {
+      const handZ = (side === 1) === Boolean(frame) ? 12 : 7;
+      g.box(arm, 6, 8, arm + 1, 8, 10, skin);
+      g.box(arm, 8, 8, arm + 1, 10, handZ, skin);
+      g.box(arm - 1, 11, handZ, arm + 2, 11, handZ, M.CHROME);
+      for (const x of [arm - 1, arm + 2]) g.plateDiscX(x, 11, handZ, 1.5, M.SHORTS);
+    } else {
+      g.box(arm, 6 - stride / 2, 7, arm + 1, 8 - stride / 2, 10, skin);
+      g.box(arm, 6 - stride, 6, arm + 1, 8 - stride, 7, skin);
+    }
   }
-
-  // Head + hair + accessory
-  g.box(4, 5, 12, 9, 8, 16, skinMat);
-  if (appearance.hair === 'buzz') {
-    g.box(4, 5, 16, 9, 8, 16, hairMat);
-  } else {
-    g.box(4, 5, 16, 9, 8, 17, hairMat);
+  g.box(6, 5, 6, 11, 9, 7, M.SHORTS);
+  g.box(6, 5, 8, 11, 9, 12, shirt);
+  g.box(5, 5, 10, 12, 9, 12, shirt);
+  g.box(8, 7, 12, 9, 9, 13, skin);
+  for (const y of [5, 9]) {
+    g.box(7, y, 9, 7, y, 11, M.BOUTIQUE_CREAM);
+    g.box(10, y, 9, 10, y, 11, M.BOUTIQUE_CREAM);
+    g.box(8, y, 10, 9, y, 10, M.BOUTIQUE_CREAM);
   }
-
-  if (appearance.accessory === 'headband_red') {
-    g.box(4, 5, 15, 9, 8, 15, M.HEADBAND);
-  } else if (appearance.accessory === 'headband_teal') {
-    g.box(4, 5, 15, 9, 8, 15, M.SCREEN, VOXEL_FLAG_EMISSIVE);
-  } else if (appearance.accessory === 'gold_crown') {
-    g.box(4, 5, 18, 9, 8, 18, M.BRASS);
-    g.set(4, 5, 19, M.BRASS);
-    g.set(6, 5, 19, M.BRASS);
-    g.set(9, 5, 19, M.BRASS);
+  // Oversized head with a stepped fringe, ears and simple eyes.
+  g.box(5, 4, 14, 12, 10, 19, skin);
+  g.box(6, 5, 13, 11, 9, 13, skin);
+  g.box(5, 4, 19, 12, 10, 19, hair);
+  g.box(5, 4, 15, 12, 5, 18, hair);
+  for (const x of [5, 12]) {
+    g.box(x, 5, 17, x, 8, 18, hair);
+    g.box(x === 5 ? 4 : 13, 7, 15, x === 5 ? 4 : 13, 8, 16, skin);
+    g.box(x === 5 ? 7 : 10, 10, 15, x === 5 ? 7 : 10, 10, 16, M.SHORTS);
   }
-
+  if (appearance.hair !== 'buzz') {
+    g.box(5, 4, 20, 12, 10, 20, hair);
+    g.box(6, 5, 21, 10, 9, 21, hair);
+    g.box(5, 9, 18, 8, 10, 18, hair);
+  }
+  if (appearance.accessory === 'gold_crown') {
+    g.box(5, 4, 20, 12, 10, 21, M.BRASS);
+    for (const x of [5, 8, 9, 12]) g.box(x, 4, 22, x, 10, 22, M.BRASS);
+    g.set(9, 10, 21, M.PLATE_RED);
+  } else if (appearance.accessory !== 'none') {
+    const band = appearance.accessory === 'headband_teal' ? M.SCREEN : M.HEADBAND;
+    g.box(5, 4, 18, 12, 10, 18, band);
+    g.box(4, 4, 16, 5, 4, 18, band);
+  }
+  if (training) {
+    g.box(0, 11, lift, 17, 11, lift, M.CHROME);
+    for (const x of [1, 16]) {
+      g.plateDiscX(x, 11, lift, 2.35, M.PLATE_RED);
+      g.set(x, 11, lift, M.CHROME);
+    }
+  }
   return bakeVoxelGrid(key, g);
 }
 
@@ -514,7 +610,7 @@ export function getStationVoxelStack(
 
 export function getAvatarVoxelStack(
   appearance: LifterAppearance,
-  mode: 'walk' | 'train',
+  mode: 'walk' | 'train' | 'curl',
   frame: 0 | 1,
 ): BakedVoxelStack {
   const key = `avatar:${appearance.skin}:${appearance.hair}:${appearance.outfit}:${appearance.accessory}:${mode}:${frame}`;

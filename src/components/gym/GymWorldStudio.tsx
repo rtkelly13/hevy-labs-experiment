@@ -422,7 +422,7 @@ export function GymWorldStudio({ initialSnapshot }: GymWorldStudioProps) {
       schemaVersion: GYM_SPEC_VERSION,
       id: `custom-gym-${Date.now().toString(36)}`,
       name: 'My Custom Gym',
-      description: 'Custom Sims/Habbo floorplan ready for Hevy station bindings.',
+      description: 'Custom gym floorplan ready for Hevy station bindings.',
       author: snapshot.user.username ?? snapshot.user.name,
       createdAt: now,
       updatedAt: now,

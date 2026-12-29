@@ -53,7 +53,7 @@ function pickRandomStation(gym: GymSpec, avoidId: string | null, seed: number) {
 export function createAmbientNpcs(gym: GymSpec): AmbientNpc[] {
   if (gym.stations.length === 0) return [];
   return NPC_TEMPLATES.slice(0, Math.min(3, gym.stations.length)).map((tpl, idx) => {
-    const startStation = gym.stations[(idx * 2) % gym.stations.length];
+    const startStation = gym.stations[(idx * 2 + 1) % gym.stations.length];
     const tile = findStationStandTile(gym, startStation);
     return {
       id: tpl.id,

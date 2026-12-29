@@ -23,7 +23,7 @@ export default async function GymWorldPage() {
     >
       <PageHeader
         title="Gym World & Atlas"
-        subtitle="Isometric Habbo-style pixel gym builder, .gym.json interchange format, Hevy station heatmaps, A* workout replay, and community map."
+        subtitle="Miniature gym builder with four art directions, .gym.json interchange format, Hevy station heatmaps, A* workout replay, and community map."
         icon={Gamepad2}
         accent="primary"
       >

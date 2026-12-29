@@ -1,19 +1,19 @@
 /**
- * Game-world material palette for the Canvas 2D Habbo-style isometric gym renderer.
+ * Game-world material palette for the Canvas 2D isometric gym renderer.
  *
  * Intentionally decoupled from @rtkelly-labs/design-system (which styles the HUD chrome
  * around the canvas) so the isometric diorama reads as a warm, tactile pixel-art game world
  * with authentic materials: plaster walls, maple wood, green turf, speckled rubber, brushed
  * steel, IWF Olympic bumper plates, and warm avatar skin/apparel tones.
  */
-export interface HabboWorldPalette {
+export interface GymWorldPalette {
   backdrop: string;
   backdropGrid: string;
   outline: string;
   outlineSoft: string;
   shadow: string;
 
-  // Room architecture (Habbo cut-away walls & slab)
+  // Room architecture (cut-away walls & slab)
   wallLeft: string;
   wallRight: string;
   wallCap: string;
@@ -73,7 +73,7 @@ export interface HabboWorldPalette {
   mirrorGlass: string;
   mirrorSheen: string;
 
-  // Habbo pixel lifter avatar
+  // pixel lifter avatar
   skin: string;
   hair: string;
   headband: string;
@@ -93,7 +93,7 @@ export interface HabboWorldPalette {
   heatLive: string;
 }
 
-export const HABBO_WORLD_PALETTE: HabboWorldPalette = {
+export const GYM_WORLD_PALETTE: GymWorldPalette = {
   backdrop: '#1a2030',
   backdropGrid: '#262f45',
   outline: '#171923',

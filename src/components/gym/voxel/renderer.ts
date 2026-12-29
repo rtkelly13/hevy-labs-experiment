@@ -12,6 +12,7 @@ import {
 } from '@/lib/gym/schema';
 import {
   getEffectiveYaw,
+  PLOT_MARGIN_TILES,
   TILE_VOXELS,
   worldToScreen,
   type VoxelCameraState,
@@ -21,14 +22,16 @@ import { buildExteriorProps, getExteriorPropStack } from './exteriorModels';
 import { getAvatarVoxelStack, getStationVoxelStack } from './gymModels';
 import {
   EXTERIOR_COLORS,
-  GYM_ACCENT_COLORS,
+  ART,
+  type ArtDirection,
   GYM_MATERIAL_RAMPS,
   LIGHTING_MOOD_THEMES,
   PLUMBOB_COLORS,
-  WALL_STYLE_THEMES,
   WORLD_CHROME_COLORS,
   type GymMaterialId,
 } from './materials';
+import { backdrop, finishSurface } from './artDirection';
+import { WALL_HEIGHT, wallTexture } from './architecture';
 import type { BakedVoxelStack } from './voxelGrid';
 
 interface YawCacheEntry {
@@ -40,8 +43,11 @@ interface YawCacheEntry {
 }
 
 const YAW_BUCKETS = 96;
-const MAX_CACHE_ENTRIES = 1000;
-const PLOT_MARGIN_TILES = 4;
+const MAX_CACHE_ENTRIES = 320;
+const MAX_CACHE_PIXELS = 16_000_000;
+function pixelCost(entry: YawCacheEntry) {
+  return entry.canvas.width * entry.canvas.height * (entry.emissiveCanvas ? 3 : 2);
+}
 
 function normalizeYawBucket(angle: number): { bucket: number; bucketYaw: number } {
   const twoPi = Math.PI * 2;
@@ -50,7 +56,10 @@ function normalizeYawBucket(angle: number): { bucket: number; bucketYaw: number 
   return { bucket, bucketYaw: (bucket / YAW_BUCKETS) * twoPi };
 }
 
-function createOffscreen(w: number, h: number): {
+function createOffscreen(
+  w: number,
+  h: number,
+): {
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
 } {
@@ -123,40 +132,32 @@ function drawSimsPlumbob(
   mood: SimsStatusReport['plumbobMood'],
   timeMs: number,
 ) {
-  const bob = Math.sin(timeMs / 280) * 3;
-  const spinW = 4.5 + Math.abs(Math.cos(timeMs / 520)) * 3.5;
-  const h = 10;
-  const y = Math.round(topY + bob);
+  const y = topY + Math.sin(timeMs / 380) * 2.5;
   const colors = PLUMBOB_COLORS[mood];
-
+  const w = 6.5 + Math.sin(timeMs / 340);
+  const left = { sx: cx - w, sy: y },
+    right = { sx: cx + w, sy: y };
+  const crown = { sx: cx, sy: y - 11 },
+    tip = { sx: cx, sy: y + 10 };
+  const ridge = { sx: cx + Math.sin(timeMs / 440) * 4, sy: y + 2 };
   ctx.save();
-  drawScreenPoly(
-    ctx,
-    [
-      { sx: cx, sy: y - h },
-      { sx: cx, sy: y + h },
-      { sx: cx - spinW, sy: y },
-    ],
-    colors.light,
-    WORLD_CHROME_COLORS.outline,
-  );
-  drawScreenPoly(
-    ctx,
-    [
-      { sx: cx, sy: y - h },
-      { sx: cx + spinW, sy: y },
-      { sx: cx, sy: y + h },
-    ],
-    colors.mid,
-    WORLD_CHROME_COLORS.outline,
-  );
+  const glow = ctx.createRadialGradient(cx, y, 0, cx, y, 19);
+  glow.addColorStop(0, colors.light);
+  glow.addColorStop(1, 'transparent');
+  ctx.fillStyle = glow;
+  ctx.fillRect(cx - 19, y - 19, 38, 38);
+  drawScreenPoly(ctx, [crown, right, tip, left], colors.mid, WORLD_CHROME_COLORS.outline);
+  drawScreenPoly(ctx, [crown, ridge, left], colors.light);
+  drawScreenPoly(ctx, [tip, ridge, right], colors.dark);
+  drawScreenPoly(ctx, [crown, ridge, right], WORLD_CHROME_COLORS.bubbleBg, undefined, 0.32);
   ctx.fillStyle = WORLD_CHROME_COLORS.bubbleBg;
-  ctx.fillRect(Math.round(cx - spinW * 0.35), Math.round(y - 3), 2, 3);
+  ctx.fillRect(cx - 2, y - 4, 2, 2);
   ctx.restore();
 }
 
 export interface GymVoxelRenderParams {
   ctx: CanvasRenderingContext2D;
+  direction: ArtDirection;
   viewW: number;
   viewH: number;
   gym: GymSpec;
@@ -178,6 +179,9 @@ export interface GymVoxelRenderParams {
 
 export class GymVoxelRenderer {
   private readonly yawCache = new Map<string, YawCacheEntry>();
+  private cachePixels = 0;
+  private gradedStrips = new WeakMap<BakedVoxelStack, HTMLCanvasElement>();
+  private direction: ArtDirection = 'storybook';
   private floorCacheKey = '';
   private floorCanvas: HTMLCanvasElement | null = null;
   private plotCacheKey = '';
@@ -187,11 +191,8 @@ export class GymVoxelRenderer {
    * Bakes the exterior neighborhood ground plane (car park asphalt + stalls,
    * raised sidewalk apron, garden lawn, city crosswalks, or industrial yard).
    */
-  private ensureExteriorPlotCanvas(
-    gym: GymSpec,
-    style: SurroundingStyle,
-  ): HTMLCanvasElement {
-    const key = `${gym.id}:${gym.grid.width}x${gym.grid.height}:${style}`;
+  private ensureExteriorPlotCanvas(gym: GymSpec, style: SurroundingStyle): HTMLCanvasElement {
+    const key = `${this.direction}:${gym.id}:${gym.grid.width}x${gym.grid.height}:${style}`;
     if (this.plotCanvas && this.plotCacheKey === key) {
       return this.plotCanvas;
     }
@@ -207,135 +208,100 @@ export class GymVoxelRenderer {
     const gX1 = gX0 + gW;
     const gY1 = gY0 + gH;
 
-    // 1. Base terrain across whole exterior plot
-    for (let ty = 0; ty < gym.grid.height + PLOT_MARGIN_TILES * 2; ty++) {
-      for (let tx = 0; tx < gym.grid.width + PLOT_MARGIN_TILES * 2; tx++) {
-        const checker = (tx + ty) % 2 === 0;
-        const px = tx * TILE_VOXELS;
-        const py = ty * TILE_VOXELS;
-
-        if (style === 'suburban_garden') {
-          ctx.fillStyle = checker ? EXTERIOR_COLORS.lawnA : EXTERIOR_COLORS.lawnB;
-          ctx.fillRect(px, py, TILE_VOXELS, TILE_VOXELS);
-          if ((tx * 7 + ty * 13) % 9 === 0) {
-            ctx.fillStyle = EXTERIOR_COLORS.lawnFlower;
-            ctx.fillRect(px + 5, py + 7, 2, 2);
+    const a = ART[this.direction];
+    // A deterministic scatter keeps the terrain fixed through camera and lighting changes.
+    let seed = 731;
+    const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+    const garden = style === 'suburban_garden',
+      yard = style === 'industrial_yard';
+    const rect = (color: string, x: number, y: number, w: number, h: number, alpha = 1) => {
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = color;
+      ctx.fillRect(Math.round(x), Math.round(y), w, h);
+      ctx.globalAlpha = 1;
+    };
+    const e = EXTERIOR_COLORS;
+    rect(garden ? e.lawnA : yard ? e.yardA : a.road, 0, 0, totalW, totalH);
+    if (garden) {
+      for (let x = 0; x < totalW; x += 24) rect(e.lawnB, x, 0, 12, totalH, 0.45);
+      for (let i = 0; i < 145; i++) {
+        const x = random() * totalW,
+          y = random() * totalH;
+        rect(e.lawnB, x - 2, y + 1, 6, 3);
+        rect(i % 2 ? e.lawnFlower : a.curb, x, y, 2, 2);
+        rect(e.lawnFlower, x + 3, y - 1, 1, 2);
+      }
+      rect(e.drivewayA, gX1 + 8, gY0, 48, gH + 64);
+      for (let y = gY0; y < totalH; y += 16) rect(e.drivewayB, gX1 + 8, y, 48, 1);
+      for (let i = 0; i < 5; i++) {
+        const x = gX0 + gW * 0.45 - 11 + 2 * (i % 2);
+        rect(a.ink, x, gY1 + 6 + i * 12, 20, 10, 0.4);
+        rect(e.gardenPath, x, gY1 + 5 + i * 12, 20, 9);
+      }
+    } else {
+      if (yard) {
+        for (let y = 0; y < totalH; y += 32) rect(e.yardB, 0, y, totalW, 1);
+        for (let x = 0; x < totalW; x += 32) rect(e.yardB, x, 0, 1, totalH);
+        for (const y of [gY0 - 12, gY1 + 11]) {
+          rect(a.ink, gX0, y, gW, 6);
+          for (let i = 0; i < 6; i++)
+            for (let x = gX0; x < gX1 - 5; x += 10) rect(e.paintYellow, x + i, y + i, 5, 1);
+        }
+      } else {
+        // Kerb reveal, concrete panels and inset drainage slots.
+        rect(a.ink, gX0 - 23, gY0 - 23, gW + 46, gH + 46);
+        rect(a.curb, gX0 - 21, gY0 - 21, gW + 42, gH + 42);
+        rect(e.sidewalkA, gX0 - 18, gY0 - 18, gW + 36, gH + 36);
+        for (let x = gX0 - 16; x <= gX1 + 16; x += 16) rect(e.sidewalkSeam, x, gY0 - 20, 1, gH + 40);
+        for (let y = gY0 - 16; y <= gY1 + 16; y += 16) rect(e.sidewalkSeam, gX0 - 20, y, gW + 40, 1);
+        for (const y of [gY0 - 28, gY1 + 22]) {
+          for (let x = gX0 + 4; x < gX1; x += 63) {
+            rect(a.ink, x, y, 10, 6);
+            for (let i = 1; i < 10; i += 2) rect(e.sidewalkSeam, x + i, y + 1, 1, 4);
           }
-        } else if (style === 'industrial_yard') {
-          ctx.fillStyle = checker ? EXTERIOR_COLORS.yardA : EXTERIOR_COLORS.yardB;
-          ctx.fillRect(px, py, TILE_VOXELS, TILE_VOXELS);
-          ctx.fillStyle = EXTERIOR_COLORS.sidewalkSeam;
-          ctx.fillRect(px, py + 15, 16, 1);
-          ctx.fillRect(px + 15, py, 1, 16);
-        } else {
-          // Asphalt for retail_carpark and city_street
-          ctx.fillStyle = checker ? EXTERIOR_COLORS.asphaltA : EXTERIOR_COLORS.asphaltB;
-          ctx.fillRect(px, py, TILE_VOXELS, TILE_VOXELS);
-          ctx.fillStyle = EXTERIOR_COLORS.asphaltSpeck;
-          ctx.fillRect(px + ((tx * 5) % 12) + 2, py + ((ty * 7) % 12) + 2, 1, 1);
-          ctx.fillRect(px + ((tx * 11) % 11) + 3, py + ((ty * 3) % 11) + 3, 1, 1);
         }
       }
-    }
-
-    // 2. Sidewalk apron / patio hugging the gym building
-    if (style === 'retail_carpark' || style === 'city_street') {
-      const swPad = TILE_VOXELS + 4;
-      ctx.fillStyle = EXTERIOR_COLORS.sidewalkA;
-      ctx.fillRect(gX0 - swPad, gY0 - swPad, gW + swPad * 2, gH + swPad * 2);
-
-      // Paving slab lines
-      ctx.fillStyle = EXTERIOR_COLORS.sidewalkSeam;
-      for (let x = gX0 - swPad; x <= gX1 + swPad; x += TILE_VOXELS) {
-        ctx.fillRect(x, gY0 - swPad, 1, gH + swPad * 2);
-      }
-      for (let y = gY0 - swPad; y <= gY1 + swPad; y += TILE_VOXELS) {
-        ctx.fillRect(gX0 - swPad, y, gW + swPad * 2, 1);
-      }
-      // Crisp outer curb edge
-      ctx.strokeStyle = WORLD_CHROME_COLORS.outline;
-      ctx.lineWidth = 2;
-      ctx.strokeRect(gX0 - swPad, gY0 - swPad, gW + swPad * 2, gH + swPad * 2);
-    } else if (style === 'suburban_garden') {
-      // Gravel driveway on east side + stepping-stone walkway at south entrance
-      ctx.fillStyle = EXTERIOR_COLORS.drivewayA;
-      ctx.fillRect(gX1 + 8, gY0, TILE_VOXELS * 3, gH + TILE_VOXELS * 4);
-      ctx.fillStyle = EXTERIOR_COLORS.drivewayB;
-      for (let y = gY0; y < totalH; y += 16) {
-        ctx.fillRect(gX1 + 8, y, TILE_VOXELS * 3, 1);
-      }
-      // Stepping stones leading to entrance
-      const midX = gX0 + Math.floor(gW * 0.45);
-      for (let step = 0; step < 5; step++) {
-        ctx.fillStyle = EXTERIOR_COLORS.gardenPath;
-        ctx.fillRect(midX - 10, gY1 + 6 + step * 12, 20, 8);
-      }
-    }
-
-    // 3. Road markings, parking bays, crosswalks & hazard stripes
-    if (style === 'retail_carpark') {
-      // Painted parking stalls along South apron
-      const bayTop = gY1 + TILE_VOXELS + 10;
-      const bayHeight = TILE_VOXELS * 2 + 6;
-      ctx.fillStyle = EXTERIOR_COLORS.paintWhite;
-      // Top parking stop bar
-      ctx.fillRect(gX0, bayTop, gW - TILE_VOXELS, 2);
-      for (let stall = 0; stall <= Math.floor(gym.grid.width / 2); stall++) {
-        const sx = gX0 + stall * (TILE_VOXELS * 2);
-        if (sx <= gX1) {
-          ctx.fillRect(sx, bayTop, 2, bayHeight);
+      for (let i = 0; i < 18; i++) {
+        const x = random() * totalW,
+          y = random() * totalH;
+        if (x > 40 && x < totalW - 40 && y > 40 && y < totalH - 40) continue;
+        for (let j = 0; j < 6; j++) rect(a.ink, x + random() * 9, y + random() * 6, 5, 3, 0.13);
+        let dy = 0;
+        for (let j = 0; j < 16; j++) {
+          dy += random() > 0.33 ? 1 : -1;
+          rect(a.ink, x + j, y + dy, 1, 2, 0.54);
         }
       }
-      // Oil stain detail in stall #2
-      ctx.fillStyle = EXTERIOR_COLORS.asphaltOil;
-      ctx.fillRect(gX0 + TILE_VOXELS * 2 + 8, bayTop + 14, 14, 10);
-
-      // Zebra crosswalk from lot to gym entrance
-      const crossX = gX1 - TILE_VOXELS * 2;
-      ctx.fillStyle = EXTERIOR_COLORS.paintYellow;
-      for (let s = 0; s < 5; s++) {
-        ctx.fillRect(crossX + s * 6, bayTop + 4, 3, 24);
-      }
-
-      // Side parking bays on East edge
-      const eastLeft = gX1 + TILE_VOXELS + 10;
-      ctx.fillStyle = EXTERIOR_COLORS.paintWhite;
-      ctx.fillRect(eastLeft, gY0, 2, gH - TILE_VOXELS);
-      for (let r = 0; r <= Math.floor(gym.grid.height / 2); r++) {
-        const sy = gY0 + r * (TILE_VOXELS * 2);
-        if (sy <= gY1) {
-          ctx.fillRect(eastLeft, sy, TILE_VOXELS * 2 + 4, 2);
+      if (style === 'retail_carpark') {
+        for (let x = gX0; x < gX1; x += 32) {
+          rect(e.paintWhite, x, gY1 + 26, 1, 37);
+          rect(a.ink, x + 10, gY1 + 25, 13, 3);
+          rect(e.paintYellow, x + 10, gY1 + 25, 13, 2);
         }
-      }
-    } else if (style === 'city_street') {
-      // Dashed yellow street center line along south road
-      const roadMidY = gY1 + TILE_VOXELS * 2 + 12;
-      ctx.fillStyle = EXTERIOR_COLORS.paintYellow;
-      for (let x = 8; x < totalW - 8; x += 24) {
-        ctx.fillRect(x, roadMidY, 14, 2);
-      }
-      // White urban pedestrian crosswalk
-      const cwX = gX0 + Math.floor(gW * 0.42);
-      ctx.fillStyle = EXTERIOR_COLORS.paintWhite;
-      for (let stripe = 0; stripe < 5; stripe++) {
-        ctx.fillRect(cwX + stripe * 7, gY1 + TILE_VOXELS + 8, 4, 34);
-      }
-    } else if (style === 'industrial_yard') {
-      // Safety yellow & black hazard apron at outdoor strongman yard
-      const hazY = gY1 + 6;
-      for (let x = gX0; x < gX1; x += 8) {
-        ctx.fillStyle = (x / 8) % 2 === 0 ? EXTERIOR_COLORS.paintYellow : WORLD_CHROME_COLORS.outline;
-        ctx.fillRect(x, hazY, 8, 4);
+        rect(e.paintWhite, gX1, gY1 + 26, 1, 37);
+        for (let y = gY0; y <= gY1; y += 32) rect(e.paintWhite, gX1 + 26, y, 37, 1);
+        for (let j = 0; j < 5; j++) rect(e.paintYellow, gX0 + gW * 0.45 - 11 + j * 5, gY1 + 26, 3, 36);
+      } else if (style === 'city_street') {
+        for (let x = 3; x < totalW; x += 23) rect(e.paintYellow, x, gY1 + 44, 13, 2);
+        for (let y = 3; y < gY1; y += 23) rect(e.paintYellow, gX1 + 44, y, 2, 13);
+        for (let j = 0; j < 6; j++) rect(e.paintWhite, gX0 + gW * 0.45 - 14 + j * 5, gY1 + 24, 3, 37);
       }
     }
+    for (let i = 0; i < (totalW * totalH) / 19; i++) {
+      rect(i % 3 ? a.ink : a.curb, random() * totalW, random() * totalH, i % 3 ? 1 : 2, 1, 0.16);
+    }
+    if (this.direction === 'print') {
+      for (let i = 0; i < totalW; i += 4) for (let j = 0; j < 20; j++) rect(a.ink, i + j, j, 1, 1, 0.45);
+    }
 
+    finishSurface(ctx, this.direction);
     this.plotCanvas = canvas;
     this.plotCacheKey = key;
     return canvas;
   }
 
   private ensureFloorCanvas(gym: GymSpec): HTMLCanvasElement {
-    const key = `${gym.id}:${gym.updatedAt}:${gym.grid.width}x${gym.grid.height}:${gym.grid.defaultFloor}:${gym.floors.length}`;
+    const key = `${this.direction}:${gym.id}:${gym.updatedAt}:${gym.grid.width}x${gym.grid.height}:${gym.grid.defaultFloor}:${gym.floors.length}`;
     if (this.floorCanvas && this.floorCacheKey === key) {
       return this.floorCanvas;
     }
@@ -354,24 +320,53 @@ export class GymVoxelRenderer {
         const x0 = gx * TILE_VOXELS;
         const y0 = gy * TILE_VOXELS;
 
-        ctx.fillStyle = checker ? ramp[2] : ramp[1];
+        ctx.fillStyle = ramp[2];
         ctx.fillRect(x0, y0, TILE_VOXELS, TILE_VOXELS);
 
+        ctx.globalAlpha = checker ? 0.09 : 0.16;
+        ctx.fillStyle = ART[this.direction].ink;
+        ctx.fillRect(x0, y0, 16, 16);
+        ctx.globalAlpha = 0.48;
         ctx.fillStyle = ramp[0];
         ctx.fillRect(x0, y0 + TILE_VOXELS - 1, TILE_VOXELS, 1);
         ctx.fillRect(x0 + TILE_VOXELS - 1, y0, 1, TILE_VOXELS);
 
+        ctx.globalAlpha = 1;
+        for (const [dx, dy] of [
+          [-1, 0],
+          [1, 0],
+          [0, 1],
+          [0, -1],
+        ]) {
+          const x = gx + dx,
+            y = gy + dy;
+          if (
+            x >= 0 &&
+            y >= 0 &&
+            x < gym.grid.width &&
+            y < gym.grid.height &&
+            getFloorKindAt(gym, x, y) === kind
+          )
+            continue;
+          ctx.fillStyle = kind === 'rubber' ? ART[this.direction].ink : ART[this.direction].curb;
+          ctx.fillRect(x0 + (dx > 0 ? 15 : 0), y0 + (dy > 0 ? 15 : 0), dx ? 1 : 16, dy ? 1 : 16);
+        }
         if (kind === 'rubber') {
           ctx.fillStyle = ramp[3];
           ctx.fillRect(x0 + 3, y0 + 4, 1, 1);
           ctx.fillRect(x0 + 10, y0 + 11, 1, 1);
           ctx.fillRect(x0 + 12, y0 + 3, 1, 1);
-        } else if (kind === 'turf' && gx % 2 === 0) {
+        } else if (kind === 'turf') {
           ctx.fillStyle = WORLD_CHROME_COLORS.bubbleBg;
           ctx.globalAlpha = 0.4;
-          ctx.fillRect(x0 + 7, y0 + 1, 2, TILE_VOXELS - 2);
+          ctx.fillRect(x0 + 7, y0 + 1, 1, gy % 3 === 0 ? 14 : 4);
+          if (gy % 3 === 0) ctx.fillRect(x0 + 5, y0 + 8, 5, 1);
           ctx.globalAlpha = 1;
         } else if (kind === 'wood') {
+          ctx.globalAlpha = checker ? 0.09 : 0.16;
+          ctx.fillStyle = ART[this.direction].ink;
+          ctx.fillRect(x0, y0, 16, 16);
+          ctx.globalAlpha = 0.48;
           ctx.fillStyle = ramp[0];
           ctx.fillRect(x0, y0 + 5, TILE_VOXELS, 1);
           ctx.fillRect(x0, y0 + 10, TILE_VOXELS, 1);
@@ -389,6 +384,7 @@ export class GymVoxelRenderer {
     ctx.fillStyle = EXTERIOR_COLORS.paintYellow;
     ctx.fillRect(doorX - 8, ph - 8, 16, 4);
 
+    finishSurface(ctx, this.direction);
     this.floorCanvas = canvas;
     this.floorCacheKey = key;
     return canvas;
@@ -405,8 +401,7 @@ export class GymVoxelRenderer {
     const qZoom = Math.max(0.5, Math.round(zoom * 12) / 12);
     const cosPhi = Math.sqrt(Math.max(0.04, 1 - squash * squash));
     const liftPerSlice = Math.abs(cosPhi * qZoom * sliceSpread);
-    const subSteps =
-      sliceSpread <= 1.05 ? Math.min(4, Math.max(2, Math.ceil(liftPerSlice))) : 1;
+    const subSteps = sliceSpread <= 1.05 ? Math.max(2, Math.ceil(liftPerSlice * 1.3)) : 1;
 
     const key = `${stack.id}:${bucket}:${Math.round(squash * 100)}:${Math.round(sliceSpread * 100)}:${subSteps}:${Math.round(qZoom * 12)}`;
     const cached = this.yawCache.get(key);
@@ -430,8 +425,8 @@ export class GymVoxelRenderer {
         : Math.max(0, stack.slices - 1);
     const maxLift = Math.ceil((maxSlice + 1) * sliceSpread * cosPhi * qZoom) + 3;
 
-    const cw = Math.max(2, halfW * 2);
-    const ch = Math.max(2, halfH * 2 + maxLift);
+    const cw = halfW * 2 + Math.ceil(maxSlice * 0.32 * qZoom);
+    const ch = halfH * 2 + maxLift + Math.ceil(maxSlice * 0.14 * qZoom);
     const offsetX = halfW;
     const offsetY = halfH + maxLift;
 
@@ -440,14 +435,7 @@ export class GymVoxelRenderer {
         const slice = stack.activeSlices[i];
         for (let step = 0; step < subSteps; step++) {
           const lift = (slice + step / subSteps) * sliceSpread * cosPhi * qZoom;
-          targetCtx.setTransform(
-            cosZ,
-            sinZ * squash,
-            -sinZ,
-            cosZ * squash,
-            offsetX,
-            offsetY - lift,
-          );
+          targetCtx.setTransform(cosZ, sinZ * squash, -sinZ, cosZ * squash, offsetX, offsetY - lift);
           targetCtx.drawImage(strip, slice * sw, 0, sw, sh, -sw * 0.5, -sh * 0.5, sw, sh);
         }
       }
@@ -455,7 +443,30 @@ export class GymVoxelRenderer {
     };
 
     const diff = createOffscreen(cw, ch);
-    drawStrip(diff.ctx, stack.diffuseStrip);
+    let graded = this.gradedStrips.get(stack);
+    if (!graded) {
+      const strip = createOffscreen(stack.diffuseStrip.width, stack.diffuseStrip.height);
+      strip.ctx.drawImage(stack.diffuseStrip, 0, 0);
+      finishSurface(strip.ctx, this.direction, true);
+      graded = strip.canvas;
+      this.gradedStrips.set(stack, graded);
+    }
+    drawStrip(diff.ctx, graded);
+    if (this.direction === 'print') {
+      const mask = createOffscreen(cw, ch);
+      mask.ctx.drawImage(diff.canvas, 0, 0);
+      mask.ctx.globalCompositeOperation = 'source-in';
+      mask.ctx.fillStyle = ART.print.ink;
+      mask.ctx.fillRect(0, 0, cw, ch);
+      diff.ctx.globalCompositeOperation = 'destination-over';
+      for (const [dx, dy] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ])
+        diff.ctx.drawImage(mask.canvas, dx, dy);
+    }
 
     let emissiveCanvas: HTMLCanvasElement | null = null;
     if (stack.hasEmissive) {
@@ -476,17 +487,7 @@ export class GymVoxelRenderer {
         offsetX + slice * 0.32 * qZoom,
         offsetY + slice * 0.14 * qZoom,
       );
-      shCanvas.ctx.drawImage(
-        stack.shadowStrip,
-        slice * sw,
-        0,
-        sw,
-        sh,
-        -sw * 0.5,
-        -sh * 0.5,
-        sw,
-        sh,
-      );
+      shCanvas.ctx.drawImage(stack.shadowStrip, slice * sw, 0, sw, sh, -sw * 0.5, -sh * 0.5, sw, sh);
     }
     shCanvas.ctx.restore();
 
@@ -498,11 +499,12 @@ export class GymVoxelRenderer {
       offsetY,
     };
 
-    if (this.yawCache.size >= MAX_CACHE_ENTRIES) {
-      const oldest = this.yawCache.keys().next().value;
-      if (oldest !== undefined) {
-        this.yawCache.delete(oldest);
-      }
+    this.cachePixels += pixelCost(entry);
+    while (this.yawCache.size >= MAX_CACHE_ENTRIES || this.cachePixels > MAX_CACHE_PIXELS) {
+      const oldest = this.yawCache.entries().next().value;
+      if (!oldest) break;
+      this.cachePixels -= pixelCost(oldest[1]);
+      this.yawCache.delete(oldest[0]);
     }
     this.yawCache.set(key, entry);
     return entry;
@@ -530,30 +532,45 @@ export class GymVoxelRenderer {
     const frontX = Math.sin(yaw) >= 0 ? maxX : minX;
     const frontY = Math.cos(yaw) >= 0 ? maxY : minY;
 
-    const p = (wx: number, wy: number, wz: number) =>
-      worldToScreen(wx, wy, wz, cam, viewW, viewH, yaw);
+    const p = (wx: number, wy: number, wz: number) => worldToScreen(wx, wy, wz, cam, viewW, viewH, yaw);
 
-    const strata: ReadonlyArray<{ z0: number; z1: number; left: string; right: string }> = [
-      { z0: 0, z1: -3, left: EXTERIOR_COLORS.plinthConcrete, right: WORLD_CHROME_COLORS.slabRight },
-      { z0: -3, z1: -7, left: EXTERIOR_COLORS.plinthClay, right: EXTERIOR_COLORS.plinthClay },
-      { z0: -7, z1: -11, left: EXTERIOR_COLORS.plinthBedrock, right: EXTERIOR_COLORS.plinthBedrock },
-    ];
-
-    for (const s of strata) {
+    const a = ART[this.direction];
+    const corners = [p(minX, minY, -16), p(maxX, minY, -16), p(maxX, maxY, -16), p(minX, maxY, -16)];
+    for (const d of [12, 8, 4]) {
       drawScreenPoly(
         ctx,
-        [p(frontX, minY, s.z0), p(frontX, maxY, s.z0), p(frontX, maxY, s.z1), p(frontX, minY, s.z1)],
-        s.right,
-        WORLD_CHROME_COLORS.outline,
-      );
-      drawScreenPoly(
-        ctx,
-        [p(minX, frontY, s.z0), p(maxX, frontY, s.z0), p(maxX, frontY, s.z1), p(minX, frontY, s.z1)],
-        s.left,
-        WORLD_CHROME_COLORS.outline,
+        corners.map(({ sx, sy }) => ({ sx: sx + d * 0.3, sy: sy + d })),
+        a.ink,
+        undefined,
+        0.09,
       );
     }
+    for (const side of [0, 1]) {
+      const q = (u: number, z: number) => (side ? p(u, frontY, z) : p(frontX, u, z));
+      const start = side ? minX : minY,
+        end = side ? maxX : maxY;
+      const band = (u: number, v: number, top: number, bottom: number, color: string, alpha = 1) =>
+        drawScreenPoly(ctx, [q(u, top), q(v, top), q(v, bottom), q(u, bottom)], color, undefined, alpha);
+      band(start, end, 0, -16, a.ink);
+      band(start, end, 0, -4, a.curb);
+      band(start, end, -5, -13, a.base);
+      band(start, end, -12, -13, a.ink, 0.38);
+      for (let u = start; u < end; u += 16) {
+        band(u, u + 1, 0, -4, a.ink, 0.65);
+        if (this.direction === 'toy') {
+          band(u + 3, u + 13, -6, -10, a.curb, 0.5);
+        } else {
+          const depth = -6 - ((u / 16 + 4) % 4);
+          band(u + 4, u + 9, depth, depth - 2, a.curb, 0.4);
+          band(u + 10, u + 14, -10, -12, a.ink, 0.34);
+          band(u, u + 2, -5, -9, a.ink, 0.32);
+        }
+      }
+      if (!side) band(start, end, 0, -16, a.ink, 0.28);
+    }
   }
+
+  private walls = new Map<string, HTMLCanvasElement>();
 
   private drawCutawayRoomWalls(
     ctx: CanvasRenderingContext2D,
@@ -562,165 +579,66 @@ export class GymVoxelRenderer {
     viewW: number,
     viewH: number,
     yaw: number,
+    direction: ArtDirection,
   ) {
     const theme = gym.theme ?? DEFAULT_GYM_THEME;
-    const wallColors = WALL_STYLE_THEMES[theme.wallStyle];
-    const lightColors = LIGHTING_MOOD_THEMES[theme.lighting];
-    const accentColor = GYM_ACCENT_COLORS[theme.accent];
-
-    const W = gym.grid.width * TILE_VOXELS;
-    const H = gym.grid.height * TILE_VOXELS;
-    const wallZ = 28;
-
-    const backX = Math.sin(yaw) >= 0 ? 0 : W;
-    const backY = Math.cos(yaw) >= 0 ? 0 : H;
-
-    const p = (wx: number, wy: number, wz: number) =>
-      worldToScreen(wx, wy, wz, cam, viewW, viewH, yaw);
-
-    // Back X-wall
-    drawScreenPoly(
-      ctx,
-      [p(backX, 0, wallZ), p(backX, H, wallZ), p(backX, H, 0), p(backX, 0, 0)],
-      wallColors.wallLeft,
-      WORLD_CHROME_COLORS.outline,
-    );
-
-    // Back Y-wall
-    drawScreenPoly(
-      ctx,
-      [p(0, backY, wallZ), p(W, backY, wallZ), p(W, backY, 0), p(0, backY, 0)],
-      wallColors.wallRight,
-      WORLD_CHROME_COLORS.outline,
-    );
-
-    // Wall material texture lines
-    if (wallColors.pattern === 'brick' || wallColors.pattern === 'tile') {
-      ctx.save();
-      ctx.strokeStyle = wallColors.seamColor;
-      ctx.lineWidth = 1;
-      for (let z = 6; z < wallZ; z += 5) {
-        const a1 = p(backX, 0, z);
-        const a2 = p(backX, H, z);
-        ctx.beginPath();
-        ctx.moveTo(a1.sx, a1.sy);
-        ctx.lineTo(a2.sx, a2.sy);
-        ctx.stroke();
-
-        const b1 = p(0, backY, z);
-        const b2 = p(W, backY, z);
-        ctx.beginPath();
-        ctx.moveTo(b1.sx, b1.sy);
-        ctx.lineTo(b2.sx, b2.sy);
-        ctx.stroke();
+    const a = ART[direction];
+    const W = gym.grid.width * TILE_VOXELS,
+      H = gym.grid.height * TILE_VOXELS;
+    const backX = Math.sin(yaw) >= 0 ? 0 : W,
+      backY = Math.cos(yaw) >= 0 ? 0 : H;
+    for (const alongY of [true, false]) {
+      const length = alongY ? H : W;
+      const reverse = alongY ? Math.sin(yaw) > 0 : Math.cos(yaw) < 0;
+      const p = (x: number, z: number, out = 0) => {
+        const u = reverse ? length - x : x;
+        return worldToScreen(
+          alongY ? backX + (backX ? out : -out) : u,
+          alongY ? u : backY + (backY ? out : -out),
+          z,
+          cam,
+          viewW,
+          viewH,
+          yaw,
+        );
+      };
+      const key = [length, alongY, direction, theme.wallStyle, theme.accent, theme.lighting].join('/');
+      let wall = this.walls.get(key);
+      if (!wall) {
+        if (this.walls.size >= 8) this.walls.clear();
+        wall = wallTexture(length, alongY, theme, direction);
+        this.walls.set(key, wall);
       }
-      ctx.restore();
-    } else if (wallColors.pattern === 'slats') {
-      ctx.save();
-      ctx.strokeStyle = wallColors.seamColor;
-      ctx.lineWidth = 1;
-      for (let y = 12; y < H; y += 12) {
-        const a1 = p(backX, y, 4);
-        const a2 = p(backX, y, wallZ);
-        ctx.beginPath();
-        ctx.moveTo(a1.sx, a1.sy);
-        ctx.lineTo(a2.sx, a2.sy);
-        ctx.stroke();
+      const z = WALL_HEIGHT;
+      const start = p(0, z),
+        end = p(length, z),
+        foot = p(0, 0);
+      const near = start.sy > end.sy ? 0 : length;
+      drawScreenPoly(ctx, [p(near, 0), p(near, 0, 5), p(near, z, 5), p(near, z)], a.timber, a.ink);
+      if (Math.abs(end.sx - start.sx) > 0.1) {
+        ctx.save();
+        ctx.transform(
+          (end.sx - start.sx) / length,
+          (end.sy - start.sy) / length,
+          0,
+          (foot.sy - start.sy) / z,
+          start.sx,
+          start.sy,
+        );
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(wall, 0, 0, length, z);
+        ctx.restore();
       }
-      for (let x = 12; x < W; x += 12) {
-        const b1 = p(x, backY, 4);
-        const b2 = p(x, backY, wallZ);
-        ctx.beginPath();
-        ctx.moveTo(b1.sx, b1.sy);
-        ctx.lineTo(b2.sx, b2.sy);
-        ctx.stroke();
-      }
-      ctx.restore();
+      drawScreenPoly(ctx, [start, end, p(length, z, 5), p(0, z, 5)], a.curb, a.ink);
+      for (let x = 8; x < length; x += 16)
+        drawScreenPoly(
+          ctx,
+          [p(x, z), p(x + 1, z), p(x + 1, z, 5), p(x, z, 5)],
+          a.timber,
+          undefined,
+          0.6,
+        );
     }
-
-    // Accent racing stripe along top trim
-    drawScreenPoly(
-      ctx,
-      [p(backX, 0, wallZ), p(backX, H, wallZ), p(backX, H, wallZ - 2), p(backX, 0, wallZ - 2)],
-      accentColor,
-      WORLD_CHROME_COLORS.outline,
-    );
-    drawScreenPoly(
-      ctx,
-      [p(0, backY, wallZ), p(W, backY, wallZ), p(W, backY, wallZ - 2), p(0, backY, wallZ - 2)],
-      accentColor,
-      WORLD_CHROME_COLORS.outline,
-    );
-
-    // Baseboards
-    drawScreenPoly(
-      ctx,
-      [p(backX, 0, 3.5), p(backX, H, 3.5), p(backX, H, 0), p(backX, 0, 0)],
-      wallColors.baseboard,
-      WORLD_CHROME_COLORS.outline,
-    );
-    drawScreenPoly(
-      ctx,
-      [p(0, backY, 3.5), p(W, backY, 3.5), p(W, backY, 0), p(0, backY, 0)],
-      wallColors.baseboard,
-      WORLD_CHROME_COLORS.outline,
-    );
-
-    // Window on back X-wall
-    const winY0 = H * 0.24;
-    const winY1 = H * 0.64;
-    drawScreenPoly(
-      ctx,
-      [p(backX, winY0, 22), p(backX, winY1, 22), p(backX, winY1, 9), p(backX, winY0, 9)],
-      WORLD_CHROME_COLORS.windowFrame,
-      WORLD_CHROME_COLORS.outline,
-    );
-    drawScreenPoly(
-      ctx,
-      [
-        p(backX, winY0 + 3, 20.5),
-        p(backX, winY1 - 3, 20.5),
-        p(backX, winY1 - 3, 10.5),
-        p(backX, winY0 + 3, 10.5),
-      ],
-      lightColors.windowSky,
-      WORLD_CHROME_COLORS.outline,
-    );
-
-    // Branded gym banner / neon sign on back Y-wall
-    const posX0 = W * 0.3;
-    const posX1 = W * 0.66;
-    drawScreenPoly(
-      ctx,
-      [p(posX0, backY, 21), p(posX1, backY, 21), p(posX1, backY, 11), p(posX0, backY, 11)],
-      WORLD_CHROME_COLORS.posterBg,
-      WORLD_CHROME_COLORS.outline,
-    );
-    drawScreenPoly(
-      ctx,
-      [
-        p(posX0 + 4, backY, 18),
-        p(posX1 - 4, backY, 18),
-        p(posX1 - 4, backY, 14),
-        p(posX0 + 4, backY, 14),
-      ],
-      accentColor,
-    );
-
-    // Subtle glowing wall LED gym clock on back Y-wall
-    const clkX0 = W * 0.74;
-    const clkX1 = W * 0.88;
-    drawScreenPoly(
-      ctx,
-      [p(clkX0, backY, 20), p(clkX1, backY, 20), p(clkX1, backY, 14), p(clkX0, backY, 14)],
-      WORLD_CHROME_COLORS.posterBg,
-      WORLD_CHROME_COLORS.outline,
-    );
-    drawScreenPoly(
-      ctx,
-      [p(clkX0 + 2, backY, 18), p(clkX1 - 2, backY, 18), p(clkX1 - 2, backY, 16), p(clkX0 + 2, backY, 16)],
-      EXTERIOR_COLORS.neonGlow,
-    );
   }
 
   public render(params: GymVoxelRenderParams): void {
@@ -728,6 +646,7 @@ export class GymVoxelRenderer {
       ctx,
       viewW,
       viewH,
+      direction,
       gym,
       projection,
       heatmapMetric,
@@ -757,15 +676,15 @@ export class GymVoxelRenderer {
     const sinZ = sin * cam.zoom;
 
     ctx.save();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (this.direction !== direction) {
+      this.direction = direction;
+      this.yawCache.clear();
+      this.cachePixels = 0;
+      this.gradedStrips = new WeakMap();
+    }
+    const density = ctx.getTransform().a;
     ctx.imageSmoothingEnabled = false;
-
-    // 1. Atmospheric sky/backdrop gradient
-    const bg = ctx.createLinearGradient(0, 0, 0, viewH);
-    bg.addColorStop(0, lightColors.backdropTop);
-    bg.addColorStop(1, lightColors.backdropBottom);
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, viewW, viewH);
+    backdrop(ctx, viewW, viewH, direction, timeMs);
 
     // 2. Chunky stratified diorama plinth under the whole neighborhood plot
     this.drawNeighborhoodPlinth(ctx, gym, cam, viewW, viewH, yaw, hasSurroundings);
@@ -776,14 +695,7 @@ export class GymVoxelRenderer {
       const padVoxels = PLOT_MARGIN_TILES * TILE_VOXELS;
       const plotOrigin = worldToScreen(-padVoxels, -padVoxels, -0.4, cam, viewW, viewH, yaw);
       ctx.save();
-      ctx.setTransform(
-        cosZ,
-        sinZ * cam.squash,
-        -sinZ,
-        cosZ * cam.squash,
-        plotOrigin.sx,
-        plotOrigin.sy,
-      );
+      ctx.transform(cosZ, sinZ * cam.squash, -sinZ, cosZ * cam.squash, plotOrigin.sx, plotOrigin.sy);
       ctx.drawImage(plotCanvas, 0, 0);
       ctx.restore();
     }
@@ -791,15 +703,51 @@ export class GymVoxelRenderer {
     // 4. Exterior props behind the gym back walls (split by depth relative to room center!)
     const exteriorProps = buildExteriorProps(gym, surroundings);
 
-    // 5. Cut-away gym building back walls
-    this.drawCutawayRoomWalls(ctx, gym, cam, viewW, viewH, yaw);
-
     // 6. Baked interior gym voxel floor (raised slightly above exterior sidewalk)
     const floorCanvas = this.ensureFloorCanvas(gym);
     const origin0 = worldToScreen(0, 0, 0, cam, viewW, viewH, yaw);
     ctx.save();
-    ctx.setTransform(cosZ, sinZ * cam.squash, -sinZ, cosZ * cam.squash, origin0.sx, origin0.sy);
+    ctx.transform(cosZ, sinZ * cam.squash, -sinZ, cosZ * cam.squash, origin0.sx, origin0.sy);
     ctx.drawImage(floorCanvas, 0, 0);
+    const w = gym.grid.width * TILE_VOXELS,
+      h = gym.grid.height * TILE_VOXELS;
+    // Recesses at the two standing walls and light shafts clipped to the floor.
+    ctx.save();
+    if (sin < 0) {
+      ctx.translate(w, 0);
+      ctx.scale(-1, 1);
+    }
+    if (cos < 0) {
+      ctx.translate(0, h);
+      ctx.scale(1, -1);
+    }
+    ctx.beginPath();
+    ctx.rect(0, 0, w, h);
+    ctx.clip();
+    for (const side of [0, 1]) {
+      const shade = ctx.createLinearGradient(0, 0, side ? 0 : 12, side ? 12 : 0);
+      shade.addColorStop(0, ART[direction].ink);
+      shade.addColorStop(1, 'transparent');
+      ctx.globalAlpha = 0.54;
+      ctx.fillStyle = shade;
+      ctx.fillRect(0, 0, w, h);
+    }
+    ctx.transform(1, 0.32, 0, 1, 0, 0);
+    const spill = ctx.createLinearGradient(0, 0, w * 0.8, 0);
+    spill.addColorStop(0, ART[direction].light);
+    spill.addColorStop(1, 'transparent');
+    ctx.fillStyle = spill;
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha =
+      direction === 'dusk'
+        ? 0.42
+        : direction === 'print'
+          ? 0.09
+          : theme.lighting === 'golden'
+            ? 0.3
+            : 0.15;
+    for (let y = 7; y < h; y += 16) ctx.fillRect(0, y, w * 0.8, 13);
+    ctx.restore();
     ctx.restore();
 
     // 7. Thermal heatmap tiles & cursor overlays
@@ -838,13 +786,31 @@ export class GymVoxelRenderer {
         if (onPath) {
           drawTileOverlay(gx, gy, WORLD_CHROME_COLORS.replayPath, 0.34);
         } else if (intensity > 0.02) {
-          const boost =
-            livePulseEnabled || heatmapMetric === 'recency' ? 0.1 * Math.sin(pulsePhase) : 0;
+          const centre = worldToScreen(
+            (gx + 0.5) * TILE_VOXELS,
+            (gy + 0.5) * TILE_VOXELS,
+            0.3,
+            cam,
+            viewW,
+            viewH,
+            yaw,
+          );
+          ctx.save();
+          ctx.translate(centre.sx, centre.sy);
+          ctx.scale(1, cam.squash);
+          ctx.beginPath();
+          ctx.arc(0, 0, cam.zoom * 9, 0, Math.PI * 2);
+          ctx.lineWidth = cam.zoom * (0.9 + intensity * 0.85);
+          ctx.strokeStyle = heatColorForIntensity(intensity, heatmapMetric);
+          ctx.globalAlpha = 0.56 + 0.43 * intensity;
+          ctx.stroke();
+          ctx.restore();
+          const boost = livePulseEnabled || heatmapMetric === 'recency' ? 0.1 * Math.sin(pulsePhase) : 0;
           drawTileOverlay(
             gx,
             gy,
             heatColorForIntensity(intensity, heatmapMetric),
-            Math.min(0.75, 0.2 + intensity * 0.48 + boost),
+            0.08 + intensity * 0.2 + boost * 0.4,
           );
         }
 
@@ -869,6 +835,7 @@ export class GymVoxelRenderer {
       speechBubble?: string | null;
       pulseColor?: string;
       showPlumbob?: boolean;
+      behind?: boolean;
       castsLightPool?: boolean;
     }
 
@@ -879,13 +846,20 @@ export class GymVoxelRenderer {
       const wy = (prop.ty + 0.5) * TILE_VOXELS;
       const proj = worldToScreen(wx, wy, -0.3, cam, viewW, viewH, yaw);
       items.push({
-        stack: getExteriorPropStack(prop.kind),
+        stack: getExteriorPropStack(
+          direction === 'toy' && prop.kind === 'street_tree' ? 'topiary' : prop.kind,
+        ),
         localYaw: prop.rotation,
         depth: proj.depth,
         sx: proj.sx,
         sy: proj.sy,
         alpha: 1,
         selected: false,
+        behind:
+          (wx < 0 && sin >= 0) ||
+          (wx > gym.grid.width * TILE_VOXELS && sin < 0) ||
+          (wy < 0 && cos >= 0) ||
+          (wy > gym.grid.height * TILE_VOXELS && cos < 0),
         castsLightPool: prop.castsLightPool,
       });
     }
@@ -898,7 +872,7 @@ export class GymVoxelRenderer {
       const intensity = getStationIntensity(stats, projection, heatmapMetric);
       items.push({
         stack: getStationVoxelStack(station.kind, station.variant ?? 'standard'),
-        localYaw: station.rotation * (Math.PI * 0.5),
+        localYaw: -station.rotation * (Math.PI * 0.5),
         depth: proj.depth,
         sx: proj.sx,
         sy: proj.sy,
@@ -918,7 +892,7 @@ export class GymVoxelRenderer {
       const proj = worldToScreen(wx, wy, 0, cam, viewW, viewH, yaw);
       items.push({
         stack: getStationVoxelStack(ghostStation.kind, ghostStation.variant ?? 'standard'),
-        localYaw: ghostStation.rotation * (Math.PI * 0.5),
+        localYaw: -ghostStation.rotation * (Math.PI * 0.5),
         depth: proj.depth + 0.5,
         sx: proj.sx,
         sy: proj.sy,
@@ -927,21 +901,25 @@ export class GymVoxelRenderer {
       });
     }
 
-    const animToggle = (Math.floor(timeMs / 190) % 2) as 0 | 1;
+    const animToggle = (Math.floor(timeMs / (avatarState?.mode === 'train' ? 620 : 190)) % 2) as 0 | 1;
 
-    for (const npc of ambientNpcs) {
+    for (const [index, npc] of ambientNpcs.entries()) {
+      if (avatarState && Math.hypot(npc.x - avatarState.x, npc.y - avatarState.y) < 0.55) continue;
       const wx = (npc.x + 0.5) * TILE_VOXELS;
       const wy = (npc.y + 0.5) * TILE_VOXELS;
       const proj = worldToScreen(wx, wy, 0, cam, viewW, viewH, yaw);
       items.push({
-        stack: getAvatarVoxelStack(npc.appearance, npc.mode, animToggle),
+        stack: getAvatarVoxelStack(
+          npc.appearance,
+          npc.mode === 'train' && index !== 1 ? 'curl' : npc.mode,
+          (Math.floor(timeMs / (npc.mode === 'walk' ? 190 : 610) + index * 0.67) % 2) as 0 | 1,
+        ),
         localYaw: npc.facingLeft ? Math.PI * 0.5 : 0,
         depth: proj.depth + 1.5,
         sx: proj.sx,
         sy: proj.sy,
         alpha: 1,
         selected: false,
-        speechBubble: npc.bubble,
       });
     }
 
@@ -967,7 +945,24 @@ export class GymVoxelRenderer {
 
     // 9. Cast ground shadow pass
     ctx.save();
-    ctx.globalAlpha = lightColors.shadowAlpha;
+    const pad = hasSurroundings ? PLOT_MARGIN_TILES * TILE_VOXELS : 0;
+    ctx.beginPath();
+    for (const [x, y] of [
+      [-pad, -pad],
+      [w + pad, -pad],
+      [w + pad, h + pad],
+      [-pad, h + pad],
+    ]) {
+      const pt = worldToScreen(x, y, 0, cam, viewW, viewH, yaw);
+      ctx.lineTo(pt.sx, pt.sy);
+    }
+    ctx.closePath();
+    ctx.clip();
+    ctx.globalAlpha = direction === 'print' ? 0.42 : lightColors.shadowAlpha;
+    if (direction === 'storybook') {
+      ctx.shadowBlur = cam.zoom * 2 * density;
+      ctx.shadowColor = ART.storybook.ink;
+    }
     for (const item of items) {
       if (item.alpha < 1) continue;
       const entry = this.getOrBakeYawEntry(
@@ -975,25 +970,28 @@ export class GymVoxelRenderer {
         yaw + item.localYaw,
         cam.squash,
         cam.sliceSpread,
-        cam.zoom,
+        cam.zoom * density,
       );
       ctx.drawImage(
         entry.shadowCanvas,
-        Math.round(item.sx - entry.offsetX),
-        Math.round(item.sy - entry.offsetY),
+        (Math.round(item.sx * density) - entry.offsetX) / density,
+        (Math.round(item.sy * density) - entry.offsetY) / density,
+        entry.canvas.width / density,
+        entry.canvas.height / density,
       );
     }
     ctx.restore();
 
     // 10. Warm volumetric ground light pools under streetlamps & neon signs in Golden/Night moods
-    if (theme.lighting === 'night' || theme.lighting === 'golden') {
-      const poolStrength = theme.lighting === 'night' ? 0.28 : 0.14;
+    if (direction === 'dusk' || theme.lighting === 'night' || theme.lighting === 'golden') {
+      const poolStrength = direction === 'dusk' ? 0.63 : theme.lighting === 'night' ? 0.31 : 0.19;
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       for (const item of items) {
         if (!item.castsLightPool) continue;
-        const rad = 36 * (cam.zoom / 1.8);
-        const grad = ctx.createRadialGradient(item.sx, item.sy, 2, item.sx, item.sy, rad);
+        const rad =
+          (item.stack.id === 'bollard' ? 10 : item.stack.id === 'entrance' ? 36 : 24) * cam.zoom;
+        const grad = ctx.createRadialGradient(item.sx, item.sy, 0, item.sx, item.sy, rad);
         grad.addColorStop(0, EXTERIOR_COLORS.lampGlow);
         grad.addColorStop(1, 'transparent');
         ctx.globalAlpha = poolStrength;
@@ -1005,10 +1003,9 @@ export class GymVoxelRenderer {
       ctx.restore();
     }
 
-    // 11. Voxel-stack diffuse pass
-    for (const item of items) {
+    const drawItem = (item: StackRenderItem) => {
       if (item.pulseColor) {
-        const ring = (pulsePhase % (Math.PI * 2)) / (Math.PI * 2);
+        const ring = pulsePhase / (Math.PI * 2);
         ctx.save();
         ctx.strokeStyle = item.pulseColor;
         ctx.globalAlpha = (1 - ring) * 0.85;
@@ -1032,57 +1029,110 @@ export class GymVoxelRenderer {
         yaw + item.localYaw,
         cam.squash,
         cam.sliceSpread,
-        cam.zoom,
+        cam.zoom * density,
       );
       ctx.save();
       ctx.globalAlpha = item.alpha;
       ctx.drawImage(
         entry.canvas,
-        Math.round(item.sx - entry.offsetX),
-        Math.round(item.sy - entry.offsetY),
+        (Math.round(item.sx * density) - entry.offsetX) / density,
+        (Math.round(item.sy * density) - entry.offsetY) / density,
+        entry.canvas.width / density,
+        entry.canvas.height / density,
       );
+      if (item.castsLightPool && (direction === 'dusk' || theme.lighting === 'night')) {
+        const street = item.stack.id === 'street_lamp';
+        const lift =
+          (street ? 25 : item.stack.id === 'bollard' ? 8 : 16) *
+          cam.zoom *
+          Math.sqrt(1 - cam.squash ** 2) *
+          cam.sliceSpread;
+        const x = item.sx + (street ? 4 * Math.cos(yaw + item.localYaw) * cam.zoom : 0);
+        const y =
+          item.sy - lift + (street ? 4 * Math.sin(yaw + item.localYaw) * cam.zoom * cam.squash : 0);
+        const r = cam.zoom * (street ? 14 : 9);
+        ctx.globalCompositeOperation = 'lighter';
+        const halo = ctx.createRadialGradient(x, y, 0, x, y, r);
+        halo.addColorStop(0, ART[direction].light);
+        halo.addColorStop(1, 'transparent');
+        ctx.fillStyle = halo;
+        ctx.globalAlpha = direction === 'dusk' ? 0.5 : 0.22;
+        ctx.fillRect(x - r, y - r, r * 2, r * 2);
+        if (street)
+          drawScreenPoly(
+            ctx,
+            [
+              { sx: x - 2, sy: y },
+              { sx: x + 2, sy: y },
+              { sx: x + r, sy: item.sy },
+              { sx: x - r, sy: item.sy },
+            ],
+            ART[direction].light,
+            undefined,
+            direction === 'dusk' ? 0.16 : 0.07,
+          );
+      }
+      if (entry.emissiveCanvas) {
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha =
+          (direction === 'dusk' ? 0.46 : direction === 'print' ? 0.06 : 0.26) *
+          item.alpha *
+          lightColors.emissiveBoost;
+        ctx.drawImage(
+          entry.emissiveCanvas,
+          (Math.round(item.sx * density) - entry.offsetX) / density,
+          (Math.round(item.sy * density) - entry.offsetY) / density,
+          entry.canvas.width / density,
+          entry.canvas.height / density,
+        );
+      }
       ctx.restore();
-    }
+    };
+    for (const item of items) if (item.behind) drawItem(item);
+    this.drawCutawayRoomWalls(ctx, gym, cam, viewW, viewH, yaw, direction);
+    for (const item of items) if (!item.behind) drawItem(item);
 
-    // 12. Atmospheric lighting mood wash
-    if (lightColors.overlayAlpha > 0) {
+    ctx.save();
+    ctx.fillStyle = lightColors.overlayColor;
+    ctx.globalAlpha =
+      lightColors.overlayAlpha * (direction === 'dusk' || theme.lighting !== 'night' ? 1 : 0.36);
+    ctx.fillRect(0, 0, viewW, viewH);
+    ctx.restore();
+
+    if (direction === 'dusk' || direction === 'storybook') {
       ctx.save();
-      ctx.fillStyle = lightColors.overlayColor;
-      ctx.globalAlpha = lightColors.overlayAlpha;
-      ctx.fillRect(0, 0, viewW, viewH);
+      ctx.fillStyle = ART[direction].light;
+      for (let i = 0; i < 41; i++) {
+        const t = timeMs * 0.0006 + i;
+        const pt = worldToScreen(
+          ((i * 71) % w) + 4 * Math.cos(t),
+          (i * 31) % h,
+          17 + 9 * Math.sin(t),
+          cam,
+          viewW,
+          viewH,
+          yaw,
+        );
+        ctx.globalAlpha = (0.45 + 0.4 * Math.cos(t)) * (direction === 'dusk' ? 1 : 0.5);
+        ctx.fillRect(pt.sx, pt.sy, 1.5, 1.5);
+      }
       ctx.restore();
     }
-
-    // 13. Emissive glow pass (streetlamps, car headlights/taillights, vending machine, gym screens)
+    // Keep selection text in the inspector until the pointer is over the station.
     for (const item of items) {
-      const entry = this.getOrBakeYawEntry(
-        item.stack,
-        yaw + item.localYaw,
-        cam.squash,
-        cam.sliceSpread,
-        cam.zoom,
-      );
-      if (!entry.emissiveCanvas) continue;
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = lightColors.emissiveBoost * item.alpha;
-      ctx.drawImage(
-        entry.emissiveCanvas,
-        Math.round(item.sx - entry.offsetX),
-        Math.round(item.sy - entry.offsetY),
-      );
-      ctx.restore();
-    }
-
-    // 14. Sims floating Plumbob + speech bubbles & station tags
-    for (const item of items) {
-      const headTopY = item.sy - 24 * cam.zoom * cam.sliceSpread;
+      const headTopY = item.sy - 23 * Math.sqrt(1 - cam.squash ** 2) * cam.zoom * cam.sliceSpread;
 
       if (item.showPlumbob) {
         drawSimsPlumbob(ctx, item.sx, headTopY - 12, plumbobMood, timeMs);
       }
 
-      const bubbleText = item.speechBubble ?? (item.selected ? item.label : null);
+      const bubbleText =
+        item.speechBubble ??
+        (item.selected &&
+        hoveredTile &&
+        stationByTile.get(`${hoveredTile.x},${hoveredTile.y}`)?.id === selectedStationId
+          ? item.label
+          : null);
       if (!bubbleText) continue;
       const clean = bubbleText.length > 34 ? `${bubbleText.slice(0, 33)}…` : bubbleText;
       ctx.save();
@@ -1092,14 +1142,11 @@ export class GymVoxelRenderer {
       const bh = 18;
       const bx = Math.round(item.sx - bw / 2);
       const by = Math.round(headTopY - (item.showPlumbob ? 44 : 18));
-      ctx.fillStyle = WORLD_CHROME_COLORS.bubbleBg;
-      ctx.fillRect(bx, by, bw, bh);
-      ctx.strokeStyle = WORLD_CHROME_COLORS.outline;
-      ctx.lineWidth = 1;
-      ctx.strokeRect(bx + 0.5, by + 0.5, bw, bh);
       ctx.fillStyle = WORLD_CHROME_COLORS.outline;
-      ctx.fillRect(Math.round(item.sx) - 2, by + bh, 4, 3);
-      ctx.fillStyle = WORLD_CHROME_COLORS.bubbleText;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, bw, bh, 5);
+      ctx.fill();
+      ctx.fillStyle = WORLD_CHROME_COLORS.bubbleBg;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(clean, Math.round(item.sx), by + bh / 2);

@@ -7,16 +7,16 @@ import type { GymAccent, LightingMood, WallStyle } from '@/lib/gym/schema';
  * Intentionally separate from @rtkelly-labs/design-system (which styles the HUD).
  */
 export type GymMaterialId =
-  | 0  // air
-  | 1  // rubber_dark
-  | 2  // rubber_alt
-  | 3  // turf_green
-  | 4  // wood_maple
-  | 5  // concrete_cool
-  | 6  // foam_teal
-  | 7  // plaster_warm
-  | 8  // wood_trim
-  | 9  // iron_matte
+  | 0 // air
+  | 1 // rubber_dark
+  | 2 // rubber_alt
+  | 3 // turf_green
+  | 4 // wood_maple
+  | 5 // concrete_cool
+  | 6 // foam_teal
+  | 7 // plaster_warm
+  | 8 // wood_trim
+  | 9 // iron_matte
   | 10 // chrome_steel
   | 11 // leather_crimson
   | 12 // leather_charcoal
@@ -48,7 +48,12 @@ export type GymMaterialId =
   | 38 // hair_silver
   | 39 // cloth_violet
   | 40 // smoothie_pink (emissive neon / berry)
-  | 41; // boutique_cream
+  | 41 // boutique_cream
+  | 42 // leaf tips
+  | 43 // deep pine
+  | 44 // tinted glass
+  | 45 // coral enamel
+  | 46; // lantern
 
 export const VOXEL_FLAG_EMISSIVE = 0b01;
 
@@ -94,6 +99,11 @@ export const GYM_MATERIAL_RAMPS: Record<GymMaterialId, [string, string, string, 
   38: ['#7a8191', '#a6aebf', '#cfd6e3', '#f0f4fa'], // hair_silver
   39: ['#45256e', '#6f3da8', '#9c63db', '#cfa6ff'], // cloth_violet
   40: ['#8f2454', '#cc3d78', '#f26ba2', '#ffb8d4'], // smoothie_pink
+  42: ['#457144', '#7fa93f', '#b0ce50', '#dfed86'],
+  43: ['#173745', '#1e5654', '#258364', '#63ad6d'],
+  44: ['#172439', '#254663', '#437991', '#8ec7cf'],
+  45: ['#903431', '#d04a38', '#ff7650', '#ffbb79'],
+  46: ['#ed9538', '#ffcc61', '#ffe48a', '#fff6c9'],
   41: ['#b0a89c', '#dbd4c8', '#f0ece1', '#fffdf7'], // boutique_cream
 };
 
@@ -262,3 +272,75 @@ export function hexToRgb(hex: string): [number, number, number] {
   const n = Number.parseInt(clean, 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
+
+export const ART_DIRECTIONS = [
+  { id: 'storybook', name: 'Storybook', description: 'Warm stone, timber and soft lavender shadows' },
+  { id: 'print', name: 'Ink Print', description: 'Flat pigment, crosshatching and ink contours' },
+  { id: 'toy', name: 'Toybox', description: 'Bright enamel, edge highlights and rounded topiary' },
+  { id: 'dusk', name: 'Afterglow', description: 'Indigo shadows, luminous windows and floating embers' },
+] as const;
+export type ArtDirection = (typeof ART_DIRECTIONS)[number]['id'];
+
+export const ART = {
+  storybook: {
+    sky: '#94b9be',
+    horizon: '#ffdbb0',
+    ink: '#47384e',
+    curb: '#efd4a6',
+    base: '#906149',
+    road: '#635f69',
+    timber: '#a7603b',
+    light: '#ffdc89',
+    shade: '#86729e',
+    pane: '#5b8896',
+  },
+  print: {
+    sky: '#efe7c8',
+    horizon: '#fff3db',
+    ink: '#19273a',
+    curb: '#ffedad',
+    base: '#ab513a',
+    road: '#657e87',
+    timber: '#de5434',
+    light: '#fff2ba',
+    shade: '#416077',
+    pane: '#459397',
+  },
+  toy: {
+    sky: '#75cbe6',
+    horizon: '#c3f1de',
+    ink: '#233859',
+    curb: '#fff9e9',
+    base: '#488fb7',
+    road: '#506787',
+    timber: '#f36246',
+    light: '#ffea74',
+    shade: '#4878b6',
+    pane: '#228bd1',
+  },
+  dusk: {
+    sky: '#171732',
+    horizon: '#83517a',
+    ink: '#151531',
+    curb: '#db8671',
+    base: '#653b5c',
+    road: '#343754',
+    timber: '#b44a56',
+    light: '#ffb854',
+    shade: '#38347e',
+    pane: '#434596',
+  },
+} as const;
+
+export const PRINT_INKS = [
+  '#152a39',
+  '#365769',
+  '#7d958e',
+  '#e7c796',
+  '#fff0c2',
+  '#d74729',
+  '#ffad39',
+  '#147975',
+  '#539e9a',
+  '#e67451',
+] as const;

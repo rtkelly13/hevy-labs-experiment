@@ -3,7 +3,7 @@
  * across all UI/HUD code: no hex literals, no raw palette hue classes, no legacy aliases,
  * no `dark:` overrides.
  *
- * The Canvas 2D Habbo game world's material palette (`components/gym/palette.ts`) is
+ * The Canvas 2D game world's material palette (`components/gym/palette.ts`) is
  * explicitly excluded because it colours pixel-art game sprites rather than HUD chrome.
  */
 

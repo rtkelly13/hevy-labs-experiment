@@ -1,6 +1,6 @@
 import type { AvatarFrameState } from '@/lib/gym/replay';
 import type { FloorKind, GymStation } from '@/lib/gym/schema';
-import type { HabboWorldPalette } from './palette';
+import type { GymWorldPalette } from './palette';
 
 export const TILE_W = 52;
 export const TILE_H = 26;
@@ -138,7 +138,7 @@ export function drawRoomWalls(
   gridH: number,
   originX: number,
   originY: number,
-  p: HabboWorldPalette,
+  p: GymWorldPalette,
 ) {
   const topCorner = isoToScreen(0, 0, originX, originY);
   const rightCorner = isoToScreen(gridW, 0, originX, originY);
@@ -244,7 +244,7 @@ export function drawRoomWalls(
     p.outline,
   );
 
-  // Classic Habbo sunlit gym window on back-left wall
+  // Classic sunlit gym window on back-left wall
   const winAnchor = isoToScreen(0, Math.max(1.5, gridH * 0.42), originX, originY);
   const wx = winAnchor.sx;
   const wy = winAnchor.sy - WALL_HEIGHT + 16;
@@ -324,7 +324,7 @@ export function drawFloorTile(
   kind: FloorKind,
   originX: number,
   originY: number,
-  p: HabboWorldPalette,
+  p: GymWorldPalette,
   options: {
     showLeftSlab: boolean;
     showRightSlab: boolean;
@@ -405,7 +405,7 @@ export function drawFloorTile(
     ctx.restore();
   }
 
-  // Habbo floating floor thickness slabs
+  // floating floor thickness slabs
   if (options.showLeftSlab) {
     drawPoly(
       ctx,
@@ -452,7 +452,7 @@ export function drawStationSprite(
   station: GymStation,
   originX: number,
   originY: number,
-  p: HabboWorldPalette,
+  p: GymWorldPalette,
   options: {
     ghost?: boolean;
     selected?: boolean;
@@ -827,7 +827,7 @@ export function drawStationSprite(
     }
   }
 
-  // Crisp classic Habbo station label pill on selection
+  // Crisp classic station label pill on selection
   if (options.selected && !options.ghost) {
     const label = station.label ?? station.kind.replace(/_/g, ' ').toUpperCase();
     ctx.font = 'bold 10px monospace';
@@ -850,7 +850,7 @@ export function drawPixelAvatar(
   avatar: AvatarFrameState,
   originX: number,
   originY: number,
-  p: HabboWorldPalette,
+  p: GymWorldPalette,
   animTimeMs: number,
 ) {
   const { sx, sy } = isoToScreen(avatar.x, avatar.y, originX, originY);
@@ -908,7 +908,7 @@ export function drawPixelAvatar(
     drawPixelRect(ctx, cx + 11, liftY - 3, 3, 6, p.plateRed, p.outline);
   }
 
-  // Classic Habbo white speech bubble
+  // Classic white speech bubble
   if (avatar.speechBubble) {
     const text =
       avatar.speechBubble.length > 34

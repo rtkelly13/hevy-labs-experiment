@@ -2,15 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Badge, Button } from '@rtkelly-labs/design-system';
-import {
-  Camera,
-  Layers,
-  Orbit,
-  RotateCcw,
-  RotateCw,
-  ZoomIn,
-  ZoomOut,
-} from 'lucide-react';
+import { Camera, Layers, Orbit, RotateCcw, RotateCw, ZoomIn, ZoomOut } from 'lucide-react';
 import type { GymHevyProjection, HeatmapMetric } from '@/lib/gym/mapper';
 import type { LifterAppearance, SimsStatusReport } from '@/lib/gym/motives';
 import { createAmbientNpcs, stepAmbientNpcs, type AmbientNpc } from '@/lib/gym/npcSim';
@@ -25,6 +17,7 @@ import type {
 } from '@/lib/gym/schema';
 import {
   createGymCamera,
+  fitGymZoom,
   getEffectiveYaw,
   panVoxelCamera,
   screenToWorldGround,
@@ -33,7 +26,8 @@ import {
   TILE_VOXELS,
   type VoxelCameraState,
 } from './voxel/camera';
-import { GymVoxelRenderer } from './voxel/renderer';
+import { ART_DIRECTIONS, type ArtDirection } from './voxel/materials';
+import { GymVoxelRenderer, type GymVoxelRenderParams } from './voxel/renderer';
 
 export type BuilderTool =
   | { kind: 'select' }
@@ -76,14 +70,15 @@ export function IsometricGymCanvas({
 }: IsometricGymCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const compareRef = useRef<HTMLDialogElement>(null);
+  const lastFrame = useRef<GymVoxelRenderParams | null>(null);
   const rendererRef = useRef<GymVoxelRenderer | null>(null);
-  const cameraRef = useRef<VoxelCameraState>(
-    createGymCamera(gym.grid.width, gym.grid.height),
-  );
+  const cameraRef = useRef<VoxelCameraState>(createGymCamera(gym.grid.width, gym.grid.height));
   const npcsRef = useRef<AmbientNpc[]>(createAmbientNpcs(gym));
   const npcTickRef = useRef<number>(0);
   const lastGymIdRef = useRef<string>(gym.id);
 
+  const [direction, setDirection] = useState<ArtDirection>('storybook');
   const [autoRotate, setAutoRotate] = useState<boolean>(false);
   const [explodedSlices, setExplodedSlices] = useState<boolean>(false);
   const [hoveredTile, setHoveredTile] = useState<{ x: number; y: number } | null>(null);
@@ -120,7 +115,7 @@ export function IsometricGymCanvas({
       if (!rect) return;
       setCanvasSize({
         width: Math.max(320, Math.floor(rect.width)),
-        height: Math.max(460, Math.min(620, Math.floor(rect.width * 0.64))),
+        height: Math.max(300, Math.min(620, Math.floor(rect.width * 0.65))),
       });
     });
     observer.observe(el);
@@ -129,6 +124,7 @@ export function IsometricGymCanvas({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (compareRef.current?.open) return;
       const target = event.target as HTMLElement | null;
       if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
       if (event.key.toLowerCase() === 'q') {
@@ -140,6 +136,16 @@ export function IsometricGymCanvas({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
+
+  useEffect(() => {
+    const camera = cameraRef.current;
+    camera.zoom = camera.targetZoom = fitGymZoom(
+      gym.grid.width,
+      gym.grid.height,
+      canvasSize.width,
+      canvasSize.height,
+    );
+  }, [gym.id, gym.grid.width, gym.grid.height, canvasSize]);
 
   const renderOnce = useCallback(
     (timeMs: number) => {
@@ -174,8 +180,9 @@ export function IsometricGymCanvas({
 
       ctx.save();
       ctx.scale(dpr, dpr);
-      rendererRef.current.render({
+      const frame: GymVoxelRenderParams = {
         ctx,
+        direction,
         viewW: canvasSize.width,
         viewH: canvasSize.height,
         gym,
@@ -193,7 +200,9 @@ export function IsometricGymCanvas({
         highlightPath,
         livePulseEnabled,
         timeMs,
-      });
+      };
+      lastFrame.current = frame;
+      rendererRef.current.render(frame);
       ctx.restore();
     },
     [
@@ -201,6 +210,7 @@ export function IsometricGymCanvas({
       avatarState,
       builderMode,
       builderTool,
+      direction,
       canvasSize.height,
       canvasSize.width,
       gym,
@@ -222,13 +232,7 @@ export function IsometricGymCanvas({
     const tick = (now: number) => {
       const dt = (now - prev) / 1000;
       prev = now;
-      stepVoxelCamera(
-        cameraRef.current,
-        dt,
-        gym.grid.width,
-        gym.grid.height,
-        autoRotate,
-      );
+      stepVoxelCamera(cameraRef.current, dt, gym.grid.width, gym.grid.height, autoRotate);
       if (ambientNpcsEnabled && !builderMode) {
         npcTickRef.current += 1;
         stepAmbientNpcs(npcsRef.current, gym, dt, npcTickRef.current);
@@ -312,6 +316,30 @@ export function IsometricGymCanvas({
     onSelectStation(hit?.id ?? null);
   };
 
+  // Render the same simulation tick in all four styles on demand. This avoids
+  // running additional animation loops or persisting any workout data.
+  const compareDirections = () => {
+    const dialog = compareRef.current,
+      frame = lastFrame.current;
+    if (!dialog || !frame) return;
+    const renderer = new GymVoxelRenderer();
+    dialog.querySelectorAll('canvas').forEach((canvas, index) => {
+      canvas.width = frame.ctx.canvas.width;
+      canvas.height = frame.ctx.canvas.height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.scale(canvas.width / frame.viewW, canvas.height / frame.viewH);
+      renderer.render({
+        ...frame,
+        ctx,
+        direction: ART_DIRECTIONS[index].id,
+        hoveredTile: null,
+        ghostStation: null,
+      });
+    });
+    dialog.showModal();
+  };
+
   const handleExportPng = () => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -387,7 +415,7 @@ export function IsometricGymCanvas({
             variant="secondary"
             size="sm"
             onClick={() => {
-              cameraRef.current.targetZoom = Math.max(1.15, cameraRef.current.targetZoom - 0.35);
+              cameraRef.current.targetZoom = Math.max(0.5, cameraRef.current.targetZoom - 0.35);
             }}
             aria-label="Zoom out"
           >
@@ -411,6 +439,73 @@ export function IsometricGymCanvas({
         </div>
       </div>
 
+      <div
+        role="group"
+        aria-label="Art direction"
+        className="flex flex-wrap items-center gap-1.5 border-b border-edge-strong px-3 py-2"
+      >
+        <span className="mr-1 font-mono text-xs font-bold uppercase text-content-muted">
+          Art direction
+        </span>
+        {ART_DIRECTIONS.map(({ id, name, description }) => (
+          <Button
+            key={id}
+            type="button"
+            size="sm"
+            title={description}
+            aria-pressed={direction === id}
+            variant={direction === id ? 'primary' : 'secondary'}
+            onClick={() => setDirection(id)}
+          >
+            {name}
+          </Button>
+        ))}
+        <Button type="button" size="sm" variant="inverse" onClick={compareDirections}>
+          Compare
+        </Button>
+      </div>
+      <dialog
+        ref={compareRef}
+        aria-label="Compare art directions"
+        className="m-auto max-h-[94dvh] w-[min(94vw,140vh)] overflow-y-auto border-2 border-edge-strong bg-surface-base p-3 text-content-primary backdrop:bg-surface-base/80"
+        onClose={(event) =>
+          event.currentTarget.querySelectorAll('canvas').forEach((canvas) => {
+            canvas.width = 0;
+            canvas.height = 0;
+          })
+        }
+      >
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <span className="font-mono text-xs font-bold uppercase">Choose an art direction</span>
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            onClick={() => compareRef.current?.close()}
+          >
+            Close
+          </Button>
+        </div>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {ART_DIRECTIONS.map(({ id, name, description }) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={direction === id}
+              className="border border-edge-subtle bg-surface-raised text-left hover:border-edge-strong aria-pressed:border-accent-primary"
+              onClick={() => {
+                setDirection(id);
+                compareRef.current?.close();
+              }}
+            >
+              <canvas className="block w-full" aria-hidden="true" />
+              <span className="block px-2 py-1.5 text-xs">
+                <strong>{name}</strong> <span className="text-content-muted">{description}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      </dialog>
       <div ref={containerRef} className="relative w-full overflow-hidden">
         <canvas
           ref={canvasRef}

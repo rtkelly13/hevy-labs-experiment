@@ -1,9 +1,4 @@
-import {
-  GYM_MATERIAL_RAMPS,
-  VOXEL_FLAG_EMISSIVE,
-  hexToRgb,
-  type GymMaterialId,
-} from './materials';
+import { GYM_MATERIAL_RAMPS, VOXEL_FLAG_EMISSIVE, hexToRgb, type GymMaterialId } from './materials';
 
 export interface BakedVoxelStack {
   id: string;
@@ -29,7 +24,12 @@ function hash3(x: number, y: number, z: number, seed = 0): number {
 
 const RAMP_RGB_CACHE: Record<
   GymMaterialId,
-  [[number, number, number], [number, number, number], [number, number, number], [number, number, number]]
+  [
+    [number, number, number],
+    [number, number, number],
+    [number, number, number],
+    [number, number, number],
+  ]
 > = Object.fromEntries(
   (Object.entries(GYM_MATERIAL_RAMPS) as Array<[string, [string, string, string, string]]>).map(
     ([id, ramp]) => [
@@ -39,7 +39,12 @@ const RAMP_RGB_CACHE: Record<
   ),
 ) as Record<
   GymMaterialId,
-  [[number, number, number], [number, number, number], [number, number, number], [number, number, number]]
+  [
+    [number, number, number],
+    [number, number, number],
+    [number, number, number],
+    [number, number, number],
+  ]
 >;
 
 function clamp01(v: number): number {
@@ -53,11 +58,7 @@ function sampleRampSmooth(mat: GymMaterialId, intensity: number): [number, numbe
   const frac = scaled - idx;
   const a = ramp[idx];
   const b = ramp[idx + 1];
-  return [
-    a[0] + (b[0] - a[0]) * frac,
-    a[1] + (b[1] - a[1]) * frac,
-    a[2] + (b[2] - a[2]) * frac,
-  ];
+  return [a[0] + (b[0] - a[0]) * frac, a[1] + (b[1] - a[1]) * frac, a[2] + (b[2] - a[2]) * frac];
 }
 
 // Normalized directional sunlight (upper-south-west)
@@ -173,13 +174,7 @@ export class VoxelGrid {
   }
 
   /** Horizontal plate disc oriented along the X axis (for Olympic barbell plates). */
-  plateDiscX(
-    x: number,
-    cy: number,
-    cz: number,
-    radius: number,
-    mat: GymMaterialId,
-  ): void {
+  plateDiscX(x: number, cy: number, cz: number, radius: number, mat: GymMaterialId): void {
     const r2 = radius * radius;
     for (let z = Math.floor(cz - radius - 1); z <= Math.ceil(cz + radius + 1); z++) {
       const dz = z - cz;
@@ -212,8 +207,7 @@ export class VoxelGrid {
         for (let x = Math.floor(cx - rx - 1); x <= Math.ceil(cx + rx + 1); x++) {
           const dx = (x + 0.5 - cx) * invRx;
           const d2 = dx * dx + dy * dy + dz * dz;
-          const threshold =
-            ditherSeed === 0 ? 1.0 : 0.84 + hash3(x, y, z, ditherSeed) * 0.34;
+          const threshold = ditherSeed === 0 ? 1.0 : 0.84 + hash3(x, y, z, ditherSeed) * 0.34;
           if (d2 <= threshold) {
             this.set(x, y, z, mat);
           }
@@ -328,16 +322,38 @@ export function bakeVoxelGrid(id: string, grid: VoxelGrid): BakedVoxelStack {
         const sideCount = sXm + sXp + sYm + sYp;
         const groundAo = z === 0 ? -0.14 : z === 1 ? -0.05 : 0;
         const topLift = sZp === 0 ? (above1 === 0 ? 0.14 : 0.06) : 0;
-        const overhangAo = -(above1 / 9) * 0.17 - (above2 / 9) * 0.07;
+        // Sample the open side of a vertical face so projecting shelves and
+        // foliage shadow the face below them without darkening solid columns.
+        let eave = 0;
+        if (sZp && sideCount < 4) {
+          for (const [dx, dy] of [
+            [1, 0],
+            [-1, 0],
+            [0, 1],
+            [0, -1],
+          ]) {
+            if (solid(x + dx, y + dy, z)) continue;
+            if (solid(x + dx, y + dy, z + 1)) eave += 0.14;
+            else if (solid(x + dx, y + dy, z + 3)) eave += 0.07;
+          }
+        }
+        const overhangAo = -(above1 / 9) * 0.14 - (above2 / 9) * 0.06 - Math.min(0.23, eave);
         const cornerAo = sideCount === 4 ? -0.1 : 0;
 
         let intensity = 0.54 + sunDot * 0.36 + topLift + overhangAo + cornerAo + groundAo;
 
         // Material-specific subtle micro-variation
-        if (mat === 22) {
+        if (mat === 10 || mat === 30) {
+          const glint = (x + y + z * 2) % 7;
+          intensity += glint === 0 ? 0.26 : glint === 1 ? -0.09 : 0.06;
+        } else if (mat === 44 || mat === 23) {
+          intensity = 0.35 + z * 0.014 + ((x + y + Math.floor(z / 2)) % 10 < 2 ? 0.31 : 0);
+        } else if (mat === 11 || mat === 12) {
+          intensity += sZp === 0 && sideCount < 4 ? 0.12 : -0.04;
+        } else if (mat === 22 || mat === 42 || mat === 43) {
           intensity += (hash3(x >> 1, y >> 1, z >> 1, 79) - 0.5) * 0.16;
         } else if (mat === 4 || mat === 8) {
-          intensity += (hash3(x >> 1, y >> 1, z >> 1, 67) - 0.5) * 0.06;
+          intensity += (hash3(x >> 3, y, z, 67) - 0.5) * 0.13;
         } else if (mat === 18) {
           intensity = Math.max(0.82, intensity + 0.35);
         }

@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
   createGymCamera,
+  fitGymZoom,
+  PLOT_MARGIN_TILES,
+  TILE_VOXELS,
   screenToWorldGround,
   snapCameraYaw90,
   worldToScreen,
 } from '@/components/gym/voxel/camera';
+import { buildExteriorProps } from '@/components/gym/voxel/exteriorModels';
+import { PRESET_GYMS } from '@/lib/gym/presets';
+import { SURROUNDING_STYLE_CATALOG } from '@/lib/gym/catalog';
 import { VoxelGrid } from '@/components/gym/voxel/voxelGrid';
 
 describe('voxel-stack camera and grid primitives', () => {
@@ -44,5 +50,58 @@ describe('voxel-stack camera and grid primitives', () => {
     // Out-of-bounds queries return air (0) safely
     expect(grid.get(-1, 0, 0)).toBe(0);
     expect(grid.get(99, 99, 99)).toBe(0);
+  });
+});
+
+describe('gym diorama composition', () => {
+  it('keeps every plot corner inside the initial frame throughout an orbit', () => {
+    for (const gym of PRESET_GYMS) {
+      const { width, height } = gym.grid;
+      for (const viewW of [320, 720, 1080]) {
+        const viewH = 460;
+        const cam = createGymCamera(width, height);
+        cam.zoom = fitGymZoom(width, height, viewW, viewH);
+        for (let step = 0; step < 16; step++) {
+          for (const x of [-PLOT_MARGIN_TILES, width + PLOT_MARGIN_TILES]) {
+            for (const y of [-PLOT_MARGIN_TILES, height + PLOT_MARGIN_TILES]) {
+              const { sx, sy } = worldToScreen(
+                x * TILE_VOXELS,
+                y * TILE_VOXELS,
+                -16,
+                cam,
+                viewW,
+                viewH,
+                (step * Math.PI) / 8,
+              );
+              expect(sx).toBeGreaterThanOrEqual(0);
+              expect(sx).toBeLessThanOrEqual(viewW);
+              expect(sy).toBeGreaterThanOrEqual(0);
+              expect(sy).toBeLessThanOrEqual(viewH);
+            }
+          }
+        }
+      }
+    }
+  });
+
+  it('keeps exterior props on the margin without occupying editable floor tiles', () => {
+    for (const gym of PRESET_GYMS) {
+      const { width, height } = gym.grid;
+      for (const { id } of SURROUNDING_STYLE_CATALOG) {
+        const props = buildExteriorProps(gym, id);
+        if (id === 'minimal') {
+          expect(props).toEqual([]);
+          continue;
+        }
+        expect(props.filter((p) => p.kind === 'entrance')).toHaveLength(1);
+        expect(props.some((p) => p.castsLightPool)).toBe(true);
+        for (const { tx, ty } of props) {
+          const x = tx + 0.5,
+            y = ty + 0.5;
+          expect(x < 0 || y < 0 || x >= width || y >= height).toBe(true);
+          expect(Math.max(-x, -y, x - width, y - height)).toBeLessThan(PLOT_MARGIN_TILES);
+        }
+      }
+    }
   });
 });
