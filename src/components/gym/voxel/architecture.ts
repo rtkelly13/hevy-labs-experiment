@@ -43,91 +43,48 @@ export function wallTexture(
   const white = WORLD_CHROME_COLORS.bubbleBg;
   const face = windowWall ? wall.wallLeft : wall.wallRight;
   if (direction === 'club') {
-    const trim = theme.accent === 'cobalt' ? CLUB.teal : accent;
-    const gradient = c.createLinearGradient(0, 0, 0, 36);
-    gradient.addColorStop(0, CLUB.white);
-    gradient.addColorStop(1, CLUB.mint);
-    box(gradient, 0, 0, length, 36);
-    box(face, 0, 0, length, 36, theme.wallStyle === 'slate' ? 0.07 : 0.36);
-    box(trim, 0, 28, length, 8);
-    box(CLUB.deep, 0, 34, length, 2);
-    box(CLUB.white, 0, 27, length, 1);
+    // Mature architectural cutaway wall: flat limestone field, concrete
+    // entablature and baseboard, calm glazing with tall mullions (window wall)
+    // or a matte stone signage plaque (non-window wall).
+    box(CLUB.stone, 0, 0, length, 36);
+    box(face, 0, 0, length, 36, 0.16);
+    box(CLUB.concrete, 0, 31, length, 5);
+    box(CLUB.ink, 0, 30.6, length, 1);
+    box(CLUB.ink, 0, 35.4, length, 0.8);
+    box(CLUB.timber, 0, 0, length, 1.6);
+    box(CLUB.ink, 0, 1.6, length, 0.7, 0.35);
     if (windowWall) {
-      const n = Math.max(2, Math.round(length / 38));
-      for (let i = 0; i < n; i++) {
-        const pitch = (length - 6) / n,
+      const bays = Math.max(2, Math.round(length / 40));
+      for (let i = 0; i < bays; i++) {
+        const pitch = (length - 6) / bays,
           x = 5 + i * pitch,
-          w = pitch - 4;
-        const sky = c.createLinearGradient(0, 4, 0, 29);
-        sky.addColorStop(0, night ? a.pane : LIGHTING_MOOD_THEMES[theme.lighting].windowSky);
-        sky.addColorStop(1, night ? CLUB.mint : CLUB.white);
-        c.save();
-        c.shadowColor = CLUB.deep;
-        c.shadowBlur = 5;
-        c.shadowOffsetY = 3;
-        c.fillStyle = CLUB.white;
-        c.beginPath();
-        c.roundRect(x - 1, 3, w + 2, 28, 3);
-        c.fill();
-        c.restore();
-        c.save();
-        c.beginPath();
-        c.roundRect(x, 4, w, 25, 2);
-        c.clip();
-        box(sky, x, 4, w, 25);
-        for (let k = 0; k < 7; k++) {
-          c.fillStyle = k % 2 ? CLUB.teal : CLUB.mint;
-          c.beginPath();
-          c.arc(x + (k * w) / 6, 30, 4 + ((k * 7 + i) % 6), 0, Math.PI * 2);
-          c.fill();
-        }
-        c.save();
-        c.transform(1, 0, -0.55, 1, 10, 0);
-        box(CLUB.white, x + w * 0.32, 3, 4, 30, 0.36);
-        box(CLUB.white, x + w * 0.32 + 6, 3, 1.4, 30, 0.55);
-        c.restore();
-        box(CLUB.white, x + w / 2 - 1, 3, 1.4, 30);
-        box(CLUB.white, x, 10, w, 1.2);
-        c.restore();
+          w = pitch - 7,
+          top = 5,
+          bot = 30;
+        box(CLUB.glassDeep, x, top, w, bot - top);
+        box(CLUB.glass, x, top, w, (bot - top) * 0.55);
+        box(CLUB.mullion, x - 1.5, top - 1, w + 3, 1.2);
+        box(CLUB.mullion, x - 1.5, bot - 0.5, w + 3, 1.2);
+        for (let m = 1; m < 3; m++) box(CLUB.mullion, x + (m * w) / 3, top, 1, bot - top);
+        box(CLUB.mullion, x, top + (bot - top) * 0.55 - 0.5, w, 1);
+        box(CLUB.ink, x - 1.5, top - 1, w + 3, bot - top + 2, 0.16);
       }
     } else {
-      // Painted mural and a backlit studio wordmark.
-      for (const s of [-1, 1]) {
-        const edge = s < 0 ? 0 : length;
-        for (const [radius, colour] of [
-          [39, trim],
-          [32, CLUB.gold],
-          [24, CLUB.coral],
-        ] as const) {
-          c.fillStyle = colour;
-          c.beginPath();
-          c.arc(edge, 34, radius, 0, Math.PI * 2);
-          c.fill();
-        }
-        if (length > 125) {
-          c.strokeStyle = trim;
-          c.lineWidth = 2.6;
-          c.lineCap = 'round';
-          for (let i = 0; i < 3; i++) {
-            const x = edge - s * (41 + 6 * i);
-            c.beginPath();
-            c.moveTo(x, 19);
-            c.lineTo(x + 5, 10);
-            c.stroke();
-          }
-        }
-      }
-      const width = Math.min(length * 0.54, 75);
-      c.fillStyle = CLUB.deep;
-      c.beginPath();
-      c.roundRect((length - width) / 2, 4, width, 21, 10.5);
-      c.fill();
-      c.fillStyle = CLUB.white;
-      c.font = '900 italic 15px sans-serif';
+      box(CLUB.timber, 0, 8, length, 1.1);
+      box(CLUB.ink, 0, 9.1, length, 0.6, 0.3);
+      for (let x = 0; x < length; x += 16) box(CLUB.stoneDark, x, 9, 0.7, 21, 0.4);
+      const w = Math.min(length * 0.34, 64),
+        sx = (length - w) / 2,
+        sy = 12;
+      box(CLUB.sign, sx - 2, sy, w + 4, 7.5);
+      box(CLUB.ink, sx - 2, sy, w + 4, 0.8, 0.55);
+      c.fillStyle = CLUB.signText;
+      c.font = '600 8px sans-serif';
       c.textAlign = 'center';
-      c.fillText('HEVY', length * 0.5, 20, width - 8);
+      c.textBaseline = 'middle';
+      c.fillText('HEVY', length * 0.5, sy + 4, w - 6);
     }
-    box(CLUB.deep, 0, 0, length, 1.3, 0.22);
+    box(CLUB.ink, 0, 0, length, 0.8, 0.22);
     return canvas;
   }
   box(face, 0, 0, length, 36);

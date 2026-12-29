@@ -340,21 +340,22 @@ export class GymVoxelRenderer {
         if (this.direction === 'club') {
           ctx.fillStyle = CLUB.floor[kind];
           ctx.fillRect(x0, y0, 16, 16);
-          ctx.globalAlpha = 0.065;
-          ctx.fillStyle = checker ? CLUB.white : CLUB.deep;
+          ctx.globalAlpha = 0.055;
+          ctx.fillStyle = checker ? CLUB.stoneDark : CLUB.ink;
           ctx.fillRect(x0, y0, 16, 16);
-          ctx.fillStyle = CLUB.white;
+          ctx.fillStyle = CLUB.ink;
           if (kind === 'wood' || kind === 'sauna_wood') {
+            ctx.globalAlpha = 0.28;
             for (const offset of [0, 4, 8, 12]) ctx.fillRect(x0, y0 + offset, 16, 1);
           } else if (kind === 'turf') {
-            ctx.globalAlpha = 0.75;
+            ctx.globalAlpha = 0.4;
             ctx.fillRect(x0 + 7, y0, 1, gy % 3 === 0 ? 16 : 4);
           } else if (kind === 'pool_water') {
-            ctx.globalAlpha = 0.45;
+            ctx.globalAlpha = 0.32;
             ctx.fillRect(x0 + 2, y0 + 7, 12, 1);
             ctx.fillRect(x0 + 4, y0 + 12, 8, 1);
           } else if (kind === 'tile' || kind === 'wet_tile') {
-            ctx.globalAlpha = 0.25;
+            ctx.globalAlpha = 0.2;
             ctx.fillRect(x0, y0 + 15, 16, 1);
             ctx.fillRect(x0 + 15, y0, 1, 16);
           }
@@ -601,10 +602,11 @@ export class GymVoxelRenderer {
         drawScreenPoly(ctx, [q(u, top), q(v, top), q(v, bottom), q(u, bottom)], color, undefined, alpha);
       if (this.direction === 'club') {
         band(start, end, 0, -15, a.shade);
-        band(start, end, 0, -4, CLUB.cream);
-        band(start, end, -4, -6, CLUB.white);
-        band(start, end, -12, -15, CLUB.deep);
-        if (!side) band(start, end, 0, -15, a.ink, 0.18);
+        band(start, end, 0, -4, CLUB.concrete);
+        band(start, end, -4, -6, CLUB.stoneDark);
+        band(start, end, -6, -12, CLUB.concreteDark);
+        band(start, end, -12, -15, CLUB.ink);
+        if (!side) band(start, end, 0, -15, CLUB.ink, 0.16);
         continue;
       }
       band(start, end, 0, -16, a.ink);
@@ -1060,14 +1062,17 @@ export class GymVoxelRenderer {
         ctx.save();
         ctx.translate(item.sx, item.sy);
         ctx.scale(cam.zoom, cam.zoom * cam.squash);
-        const radius = item.actor ? 6 : item.stack.id === 'street_tree' ? 19 : item.stack.width * 0.66;
+        const radius = item.actor ? 5.5 : item.stack.id === 'street_tree' ? 20 : item.stack.width * 0.68;
         if (item.prop?.kind === 'street_tree') ctx.translate(4, 2);
-        const shadow = ctx.createRadialGradient(0, 0, 0, 0, 0, radius);
-        shadow.addColorStop(0, CLUB.deep);
-        shadow.addColorStop(1, 'transparent');
-        ctx.globalAlpha = 0.6;
-        ctx.fillStyle = shadow;
-        ctx.fillRect(-radius, -radius, radius * 2, radius * 2);
+        ctx.fillStyle = CLUB.ink;
+        ctx.globalAlpha = 0.18;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, radius, radius, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 0.1;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, radius * 0.6, radius * 0.6, 0, 0, Math.PI * 2);
+        ctx.fill();
         ctx.restore();
         continue;
       }
@@ -1279,7 +1284,7 @@ export class GymVoxelRenderer {
     for (const item of items) {
       const headTopY = item.sy - 23 * Math.sqrt(1 - cam.squash ** 2) * cam.zoom * cam.sliceSpread;
 
-      if (item.showPlumbob) {
+      if (item.showPlumbob && !club) {
         drawSimsPlumbob(ctx, item.sx, headTopY - 12 - (club ? cam.zoom * 5 : 0), plumbobMood, timeMs);
       }
 
@@ -1298,7 +1303,7 @@ export class GymVoxelRenderer {
       const bw = tw + 12;
       const bh = 18;
       const bx = Math.round(item.sx - bw / 2);
-      const by = Math.round(headTopY - (item.showPlumbob ? 44 : 18));
+      const by = Math.round(headTopY - (item.showPlumbob && !club ? 44 : 18));
       ctx.fillStyle = WORLD_CHROME_COLORS.outline;
       ctx.beginPath();
       ctx.roundRect(bx, by, bw, bh, 5);

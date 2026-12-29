@@ -401,7 +401,7 @@ export function IsometricGymCanvas({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
             <Badge accent="primary">
-              {direction === 'club' && !explodedSlices ? 'CLUB SIM' : 'VOXEL STACK'} · {scene.levelCode}
+              {direction === 'club' && !explodedSlices ? 'ARCHITECTURAL' : 'VOXEL STACK'} · {scene.levelCode}
             </Badge>
             <span className="text-content-muted">
               {scene.grid.width}×{scene.grid.height} · Q/E turn · Shift+drag orbit

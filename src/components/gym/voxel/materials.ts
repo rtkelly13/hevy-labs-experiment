@@ -228,6 +228,68 @@ export const GYM_ACCENT_COLORS: Record<GymAccent, string> = {
   monochrome: '#cbd5e1',
 };
 
+/**
+ * Flat-shaded architectural interpretation of the gym material ramps, used by
+ * the mature architectural cutaway (`club` art direction). These are muted,
+ * calmer analogues of {@link GYM_MATERIAL_RAMPS}: steel reads as steel, timber
+ * as timber, foliage as layered canopy, skin as entourage figure flesh — all
+ * with the saturated toy palette stripped back for a 1:100 illustration feel.
+ */
+export const ARCHITECTURAL_RAMPS: Record<GymMaterialId, [string, string, string, string]> = {
+  0: ['#000000', '#000000', '#000000', '#000000'],
+  1: ['#3a3f4a', '#4a505d', '#5a6170', '#71798b'],
+  2: ['#333743', '#434955', '#535b68', '#6b7380'],
+  3: ['#4a5f4a', '#5f7a5f', '#759077', '#94ad90'],
+  4: ['#8a6a4a', '#a3835c', '#bb9b73', '#d6b894'],
+  5: ['#6a6f78', '#7d838d', '#9298a3', '#b0b6c0'],
+  6: ['#4f6b70', '#63848a', '#7b9ea4', '#9ab8bd'],
+  7: ['#b0aa9d', '#c5bfb2', '#d8d2c5', '#eceae0'],
+  8: ['#5c4632', '#745a41', '#8e7153', '#a88a69'],
+  9: ['#2c313b', '#3a404c', '#4a5160', '#5f6778'],
+  10: ['#7d868f', '#98a2ac', '#b3bdc7', '#d5dde5'],
+  11: ['#5e3a3c', '#77494c', '#925c5f', '#b0787b'],
+  12: ['#3a3d46', '#4a4e59', '#5c606d', '#747885'],
+  13: ['#6e4044', '#8a5156', '#a5676c', '#c18489'],
+  14: ['#41516b', '#536582', '#667a9b', '#7f95b6'],
+  15: ['#8a7244', '#a58a56', '#c0a268', '#d9bc82'],
+  16: ['#4d6048', '#60785a', '#76906e', '#90aa86'],
+  17: ['#4b6670', '#5f7f8a', '#7698a4', '#93b4bf'],
+  18: ['#3f6f72', '#51888c', '#68a4a8', '#8fc6ca'],
+  19: ['#b5bbc2', '#cdd2d8', '#e3e7eb', '#f7f9fb'],
+  20: ['#4f7184', '#63879a', '#79a0b3', '#97bccd'],
+  21: ['#7c5a46', '#957055', '#b08468', '#cd9f81'],
+  22: ['#486047', '#5d7958', '#73926c', '#8eac84'],
+  23: ['#5e7688', '#7792a5', '#93b0c4', '#b4d0e2'],
+  24: ['#a97b63', '#c09479', '#d4ad90', '#e9c7aa'],
+  25: ['#3a3432', '#4c4440', '#605752', '#7a6f69'],
+  26: ['#71414a', '#8c525c', '#a96871', '#c8868e'],
+  27: ['#44608a', '#567aab', '#6b94c9', '#8ab2e2'],
+  28: ['#333846', '#424957', '#535c6c', '#6a7486'],
+  29: ['#aab0b8', '#c2c8cf', '#d9dee3', '#f0f3f6'],
+  30: ['#8a7a55', '#a38f63', '#bcab79', '#d6c697'],
+  31: ['#5f85a0', '#7ba3be', '#9dc3da', '#c4e1f0'],
+  32: ['#c19a86', '#ddb8a2', '#f0d0bb', '#fbe6d6'],
+  33: ['#96684f', '#b07f62', '#cc9a79', '#e6ba99'],
+  34: ['#7a5238', '#936649', '#ad7c5b', '#c99772'],
+  35: ['#55352a', '#6a4436', '#805545', '#9b6e5c'],
+  36: ['#7a5242', '#96694f', '#b28361', '#cea07c'],
+  37: ['#978358', '#b7a16b', '#d2bd83', '#ead7a2'],
+  38: ['#8b9199', '#a7adb5', '#c2c8cf', '#dde2e7'],
+  39: ['#5a4c70', '#71608c', '#8976a8', '#a795c4'],
+  40: ['#7a5566', '#946a7c', '#ae8296', '#cba3b4'],
+  41: ['#bdb4a4', '#d3cbbd', '#e6e0d4', '#f6f1e8'],
+  42: ['#677a4f', '#80955f', '#99af73', '#b3c88f'],
+  43: ['#3a5250', '#4a6763', '#5c7d77', '#759890'],
+  44: ['#46606a', '#58777f', '#6f9296', '#8fb0b2'],
+  45: ['#8a5852', '#a26e66', '#bc877d', '#d4a59a'],
+  46: ['#b08a4f', '#c4a163', '#d6b87b', '#e9d099'],
+  47: ['#3f6f8a', '#5289a6', '#6aa4c0', '#8ac2dc'],
+  48: ['#a09a8e', '#bab4a7', '#d0cabd', '#e6e1d6'],
+  49: ['#7c5a3a', '#956f4a', '#b0875d', '#cda378'],
+  50: ['#667e84', '#7f969b', '#98afb4', '#b6cad0'],
+  51: ['#979da4', '#aeb3ba', '#c4c8ce', '#dcdfe4'],
+};
+
 export const PLUMBOB_COLORS = {
   energized: { light: '#7bf7a6', mid: '#22c55e', dark: '#15803d' },
   focused: { light: '#99f6e4', mid: '#14b8a6', dark: '#0f766e' },
@@ -286,8 +348,8 @@ export function hexToRgb(hex: string): [number, number, number] {
 export const ART_DIRECTIONS = [
   {
     id: 'club',
-    name: 'Club Sim',
-    description: 'Curved frames, animated lifters and bright studio interiors',
+    name: 'Architectural',
+    description: 'Flat-shaded planes, ink contours and 1:100 scale figures',
   },
   { id: 'storybook', name: 'Storybook', description: 'Warm stone, timber and soft lavender shadows' },
   { id: 'print', name: 'Ink Print', description: 'Flat pigment, crosshatching and ink contours' },
@@ -298,16 +360,16 @@ export type ArtDirection = (typeof ART_DIRECTIONS)[number]['id'];
 
 export const ART = {
   club: {
-    sky: '#83bfc4',
-    horizon: '#d9e8c5',
-    ink: '#263f54',
-    curb: '#fff5d9',
-    base: '#71a4a8',
-    road: '#667c88',
-    timber: '#ec8e54',
-    light: '#ffe19e',
-    shade: '#70a0a1',
-    pane: '#57b9cc',
+    sky: '#dfe2de',
+    horizon: '#edeae0',
+    ink: '#232830',
+    curb: '#e7e3d8',
+    base: '#a9a496',
+    road: '#9aa0a4',
+    timber: '#a9855f',
+    light: '#f2efe6',
+    shade: '#b9bec2',
+    pane: '#8fb2c2',
   },
   storybook: {
     sky: '#94b9be',
@@ -372,26 +434,36 @@ export const PRINT_INKS = [
   '#e67451',
 ] as const;
 
+export const CLUB_INK = '#232830';
+
+/**
+ * Calm architectural palette for the mature cutaway (`club` art direction):
+ * limestone/concrete surfaces, timber reveals, muted glazing, and matte stone.
+ */
 export const CLUB = {
-  white: '#fffdf4',
-  cream: '#f6e8cb',
-  mint: '#bde4cd',
-  teal: '#128f92',
-  deep: '#185669',
-  glass: '#92e0e9',
-  coral: '#ff724d',
-  gold: '#ffc955',
+  ink: '#232830',
+  stone: '#d3cdbd',
+  stoneDark: '#b9b2a1',
+  concrete: '#a3a8ad',
+  concreteDark: '#7e8389',
+  glass: '#a9c0cb',
+  glassDeep: '#6c8b9c',
+  mullion: '#e9e5d9',
+  timber: '#a9855f',
+  steel: '#83898f',
+  sign: '#3b4046',
+  signText: '#e7e3d7',
   floor: {
-    wood: '#efbc86',
-    turf: '#76bb8b',
-    rubber: '#a2b6c2',
-    concrete: '#d0d8d4',
-    mat: '#68c3c4',
-    pool_water: '#4cc3e8',
-    pool_deck: '#e6e0d1',
-    sauna_wood: '#d9985b',
-    wet_tile: '#a8d5de',
-    tile: '#dde3e8',
+    wood: '#c2a378',
+    turf: '#6f8f72',
+    rubber: '#6b7480',
+    concrete: '#a8adb4',
+    mat: '#7ba6a8',
+    pool_water: '#5f93ae',
+    pool_deck: '#b7b1a4',
+    sauna_wood: '#ab8557',
+    wet_tile: '#8aa6ac',
+    tile: '#c4c9cf',
   },
 } as const;
 
