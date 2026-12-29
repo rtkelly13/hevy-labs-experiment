@@ -36,6 +36,79 @@ function fillStrokeRect(
   }
 }
 
+// Drawn behind most stations for a soft top-down cast shadow.
+function drawDropShadow(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  offset: number,
+  palette: TopDownPalette,
+): void {
+  ctx.fillStyle = palette.shadow;
+  ctx.fillRect(x + offset, y + offset, w, h);
+}
+
+// Bolted steel upright post with chamfered highlight and center weld/bolt dot.
+function drawSteelPost(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  size: number,
+  palette: TopDownPalette,
+  lw: number,
+): void {
+  fillStrokeRect(ctx, x, y, size, size, palette.metalMid, palette.equipStroke, lw * 0.8);
+  ctx.fillStyle = palette.metalLight;
+  ctx.fillRect(x + size * 0.24, y + size * 0.24, size * 0.52, size * 0.52);
+  ctx.fillStyle = palette.equipStroke;
+  ctx.beginPath();
+  ctx.arc(x + size * 0.5, y + size * 0.5, Math.max(0.8, size * 0.12), 0, Math.PI * 2);
+  ctx.fill();
+}
+
+// Fine dashed seam running between two points — reads as stitched upholstery at loupe zoom.
+function drawStitchSeam(
+  ctx: CanvasRenderingContext2D,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  palette: TopDownPalette,
+  lw: number,
+): void {
+  ctx.save();
+  ctx.strokeStyle = palette.equipInnerLine;
+  ctx.lineWidth = Math.max(0.6, lw * 0.55);
+  ctx.setLineDash([Math.max(2.2, lw * 1.5), Math.max(1.6, lw * 1.1)]);
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(x1, y1);
+  ctx.stroke();
+  ctx.restore();
+}
+
+// Cross-hatched knurling band on a barbell shaft.
+function drawKnurling(
+  ctx: CanvasRenderingContext2D,
+  x0: number,
+  x1: number,
+  y: number,
+  palette: TopDownPalette,
+  lw: number,
+): void {
+  ctx.strokeStyle = palette.metalMid;
+  ctx.lineWidth = Math.max(0.7, lw * 0.7);
+  const step = Math.max(2, lw * 2);
+  for (let kx = x0; kx <= x1; kx += step) {
+    ctx.beginPath();
+    ctx.moveTo(kx, y - lw * 1.15);
+    ctx.lineTo(kx, y + lw * 1.15);
+    ctx.stroke();
+  }
+}
+
 function drawBarbell(
   ctx: CanvasRenderingContext2D,
   y: number,
@@ -45,6 +118,7 @@ function drawBarbell(
   lw: number,
 ): void {
   const half = span * 0.5;
+
   // Bar shaft
   ctx.strokeStyle = palette.chrome;
   ctx.lineWidth = Math.max(1.2, lw * 1.4);
@@ -53,19 +127,23 @@ function drawBarbell(
   ctx.lineTo(half, y);
   ctx.stroke();
 
-  // Center knurl mark
+  // Center knurl band + edge rings
+  const knurlHalf = half * 0.15;
+  drawKnurling(ctx, -knurlHalf, knurlHalf, y, palette, lw);
   ctx.strokeStyle = palette.metalDark;
   ctx.lineWidth = Math.max(1, lw);
   ctx.beginPath();
-  ctx.moveTo(-half * 0.14, y);
-  ctx.lineTo(half * 0.14, y);
+  ctx.moveTo(-knurlHalf, y - lw * 1.5);
+  ctx.lineTo(-knurlHalf, y + lw * 1.5);
+  ctx.moveTo(knurlHalf, y - lw * 1.5);
+  ctx.lineTo(knurlHalf, y + lw * 1.5);
   ctx.stroke();
 
-  // Collars & bumper plates on both sleeves
+  // Collars & calibrated bumper plates on both sleeves
   const plateColors = [palette.plateRed, palette.plateBlue, palette.plateYellow, palette.plateGreen];
   const sleeveStart = half * 0.58;
-  const plateW = Math.max(1.6, span * 0.06);
-  const plateH = Math.max(4.5, span * 0.24);
+  const plateW = Math.max(1.8, span * 0.05);
+  const plateH = Math.max(5.5, span * 0.26);
 
   for (const side of [-1, 1]) {
     // Inner collar
@@ -82,8 +160,8 @@ function drawBarbell(
     );
 
     for (let i = 0; i < platePairs; i++) {
-      const px = side * (sleeveStart + i * (plateW * 1.15));
-      const h = plateH * (1 - i * 0.1);
+      const px = side * (sleeveStart + i * (plateW * 1.16));
+      const h = plateH * (1 - i * 0.09);
       const color = plateColors[i % plateColors.length];
       fillStrokeRect(
         ctx,
@@ -95,21 +173,30 @@ function drawBarbell(
         palette.equipStroke,
         lw * 0.7,
       );
+      // Raised calibration hub ring across the plate face
+      ctx.strokeStyle = palette.equipInnerLine;
+      ctx.lineWidth = Math.max(0.6, lw * 0.5);
+      ctx.beginPath();
+      ctx.moveTo(px - plateW * 0.3, y - h * 0.16);
+      ctx.lineTo(px + plateW * 0.3, y - h * 0.16);
+      ctx.lineTo(px + plateW * 0.16, y + h * 0.16);
+      ctx.lineTo(px - plateW * 0.16, y + h * 0.16);
+      ctx.stroke();
     }
-  }
-}
 
-function drawDropShadow(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  offset: number,
-  palette: TopDownPalette,
-): void {
-  ctx.fillStyle = palette.shadow;
-  ctx.fillRect(x + offset, y + offset, w, h);
+    // Spring clip on the outer sleeve
+    const clipX = side * (sleeveStart + (platePairs - 1) * (plateW * 1.16) + plateW * 0.72);
+    fillStrokeRect(
+      ctx,
+      clipX - plateW * 0.28,
+      y - plateH * 0.14,
+      plateW * 0.56,
+      plateH * 0.28,
+      palette.chrome,
+      palette.equipStroke,
+      lw * 0.5,
+    );
+  }
 }
 
 function drawPowerRack(
@@ -119,48 +206,86 @@ function drawPowerRack(
   v: VariantAccentStyle,
   lw: number,
 ): void {
-  const half = s * 0.42;
-  const post = Math.max(2.2, s * 0.1);
+  const platHalf = s * 0.47;
+  const wingW = s * 0.15;
 
-  // Subtle footprint shadow
-  drawDropShadow(ctx, -half, -half, half * 2, half * 2, s * 0.04, palette);
+  // Footprint shadow
+  drawDropShadow(ctx, -platHalf, -platHalf, platHalf * 2, platHalf * 2, s * 0.045, palette);
 
-  // Base platform rail & spotter bars
-  ctx.strokeStyle = v.frame;
-  ctx.lineWidth = Math.max(1.4, lw * 1.6);
-  ctx.strokeRect(-half + post * 0.5, -half + post * 0.5, half * 2 - post, half * 2 - post);
+  // Rubber bumper wings (left + right)
+  fillStrokeRect(ctx, -platHalf, -platHalf, wingW, platHalf * 2, palette.rubber, palette.equipStroke, lw * 0.7);
+  fillStrokeRect(ctx, platHalf - wingW, -platHalf, wingW, platHalf * 2, palette.rubber, palette.equipStroke, lw * 0.7);
 
-  // Inner safety rails
-  ctx.strokeStyle = palette.metalMid;
-  ctx.lineWidth = Math.max(1, lw * 1.1);
-  ctx.beginPath();
-  ctx.moveTo(-half + post, -half + post);
-  ctx.lineTo(-half + post, half - post);
-  ctx.moveTo(half - post, -half + post);
-  ctx.lineTo(half - post, half - post);
-  ctx.stroke();
+  // Distinct centre oak inlay with plank seams + grain
+  const oakX0 = -platHalf + wingW;
+  const oakW = platHalf * 2 - wingW * 2;
+  fillStrokeRect(ctx, oakX0, -platHalf, oakW, platHalf * 2, palette.wood, palette.woodGrain, lw * 0.7);
+  ctx.strokeStyle = palette.woodGrain;
+  ctx.lineWidth = Math.max(0.6, lw * 0.55);
+  for (let p = 1; p <= 4; p++) {
+    const px = oakX0 + (oakW * p) / 5;
+    ctx.beginPath();
+    ctx.moveTo(px, -platHalf + lw);
+    ctx.lineTo(px, platHalf - lw);
+    ctx.stroke();
+  }
+  for (const gy of [-platHalf * 0.4, 0, platHalf * 0.4]) {
+    ctx.beginPath();
+    ctx.moveTo(oakX0 + lw, gy);
+    ctx.lineTo(oakX0 + oakW - lw, gy);
+    ctx.stroke();
+  }
 
-  // Rear pull-up crossbar
+  // Steel rack footprint inside the inlay
+  const post = Math.max(2.4, s * 0.09);
+  const rackHalf = s * 0.32;
+  const rackX0 = -rackHalf;
+  const rackX1 = rackHalf - post;
+  const rackY0 = -rackHalf;
+  const rackY1 = rackHalf - post;
+
+  // Rear crossbar + chrome pull-up bar
+  fillStrokeRect(ctx, rackX0, rackY0, rackHalf * 2, post * 0.9, v.frame, palette.equipStroke, lw * 0.8);
   ctx.strokeStyle = palette.chrome;
   ctx.lineWidth = Math.max(1, lw);
   ctx.beginPath();
-  ctx.moveTo(-half + post, -half + post * 0.5);
-  ctx.lineTo(half - post, -half + post * 0.5);
+  ctx.moveTo(rackX0 + post * 0.4, rackY0 + post * 0.45);
+  ctx.lineTo(rackX1 + post * 0.6, rackY0 + post * 0.45);
   ctx.stroke();
 
-  // Four corner structural uprights
-  const corners: Array<[number, number]> = [
-    [-half, -half],
-    [half - post, -half],
-    [-half, half - post],
-    [half - post, half - post],
-  ];
-  for (const [cx, cy] of corners) {
-    fillStrokeRect(ctx, cx, cy, post, post, v.frame, palette.equipStroke, lw * 0.8);
+  // Four bolted upright posts
+  for (const [cx, cy] of [
+    [rackX0, rackY0],
+    [rackX1, rackY0],
+    [rackX0, rackY1],
+    [rackX1, rackY1],
+  ]) {
+    drawSteelPost(ctx, cx, cy, post, palette, lw);
   }
 
-  // Olympic barbell seated in front J-cups
-  drawBarbell(ctx, half * 0.32, s * 0.94, 2, palette, lw);
+  // J-hook cradles on the front posts
+  for (const hx of [rackX0 + post * 0.25, rackX1 + post * 0.25]) {
+    fillStrokeRect(ctx, hx, rackY1 + post * 0.4, post * 0.5, post * 0.3, palette.chrome, palette.equipStroke, lw * 0.5);
+  }
+
+  // Spotter arms protruding inward from the front posts
+  const saY = rackY1 + post * 0.15;
+  const saLen = s * 0.11;
+  fillStrokeRect(ctx, rackX0 + post, saY, saLen, post * 0.55, palette.chrome, palette.equipStroke, lw * 0.6);
+  fillStrokeRect(ctx, rackX1 - post - saLen, saY, saLen, post * 0.55, palette.chrome, palette.equipStroke, lw * 0.6);
+
+  // Plate storage pegs with a stored bumper in the rear corners
+  for (const px of [rackX0 + post * 1.7, rackX1 - post * 0.7]) {
+    fillStrokeRect(ctx, px - post * 0.3, rackY0 + post * 1.05, post * 0.6, post * 0.7, palette.metalMid, palette.equipStroke, lw * 0.55);
+    fillStrokeRect(ctx, px - post * 0.6, rackY0 + post * 2.15, post * 1.2, post * 1.2, palette.plateBlue, palette.equipStroke, lw * 0.6);
+    ctx.fillStyle = palette.equipStroke;
+    ctx.beginPath();
+    ctx.arc(px, rackY0 + post * 2.75, Math.max(0.7, post * 0.18), 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Olympic barbell seated across the front J-cups
+  drawBarbell(ctx, s * 0.1, s * 0.9, 2, palette, lw);
 }
 
 function drawBenchPress(
@@ -174,17 +299,22 @@ function drawBenchPress(
   const benchH = s * 0.68;
   drawDropShadow(ctx, -benchW * 0.5, -benchH * 0.44, benchW, benchH, s * 0.04, palette);
 
-  // Rear uprights & catch base
-  fillStrokeRect(ctx, -s * 0.34, -s * 0.38, s * 0.68, s * 0.1, v.frame, palette.equipStroke, lw);
+  // Twin vertical rear uprights
+  const postW = s * 0.07;
+  fillStrokeRect(ctx, -s * 0.36, -s * 0.4, postW, s * 0.2, v.frame, palette.equipStroke, lw * 0.8);
+  fillStrokeRect(ctx, s * 0.36 - postW, -s * 0.4, postW, s * 0.2, v.frame, palette.equipStroke, lw * 0.8);
 
-  // Leather bench pad with center stitch
+  // Rear catch base crossbar
+  fillStrokeRect(ctx, -s * 0.34, -s * 0.4, s * 0.68, s * 0.1, v.frame, palette.equipStroke, lw);
+
+  // Steel frame rails running beneath the pad
+  fillStrokeRect(ctx, -benchW * 0.5, -benchH * 0.3, s * 0.05, benchH * 0.78, palette.metalMid, palette.equipStroke, lw * 0.7);
+  fillStrokeRect(ctx, benchW * 0.5 - s * 0.05, -benchH * 0.3, s * 0.05, benchH * 0.78, palette.metalMid, palette.equipStroke, lw * 0.7);
+
+  // Leather bench pad with centre + cross stitching
   fillStrokeRect(ctx, -benchW * 0.5, -benchH * 0.42, benchW, benchH, v.pad, palette.equipStroke, lw);
-  ctx.strokeStyle = palette.equipInnerLine;
-  ctx.lineWidth = Math.max(0.6, lw * 0.6);
-  ctx.beginPath();
-  ctx.moveTo(0, -benchH * 0.36);
-  ctx.lineTo(0, benchH * 0.5);
-  ctx.stroke();
+  drawStitchSeam(ctx, 0, -benchH * 0.36, 0, benchH * 0.5, palette, lw);
+  drawStitchSeam(ctx, -benchW * 0.36, benchH * 0.05, benchW * 0.36, benchH * 0.05, palette, lw);
 
   // Front foot stabilizer
   fillStrokeRect(ctx, -s * 0.16, benchH * 0.44, s * 0.32, s * 0.08, v.frame, palette.equipStroke, lw * 0.8);
@@ -203,17 +333,20 @@ function drawInclineBench(
   const w = s * 0.26;
   drawDropShadow(ctx, -w * 0.5, -s * 0.36, w, s * 0.72, s * 0.04, palette);
 
-  // Steel spine & rear hinge
+  // Steel spine + rear hinge block
   fillStrokeRect(ctx, -s * 0.06, -s * 0.38, s * 0.12, s * 0.74, v.frame, palette.equipStroke, lw * 0.8);
+  fillStrokeRect(ctx, -s * 0.1, -s * 0.4, s * 0.2, s * 0.14, palette.metalMid, palette.equipStroke, lw * 0.7);
 
-  // Upper backrest pad (tapered architectural silhouette)
+  // Upper backrest pad with stitches
   fillStrokeRect(ctx, -w * 0.5, -s * 0.34, w, s * 0.42, v.pad, palette.equipStroke, lw);
-  // Subtle incline shading strip at top of backrest
   ctx.fillStyle = palette.equipInnerLine;
   ctx.fillRect(-w * 0.44, -s * 0.32, w * 0.88, s * 0.09);
+  drawStitchSeam(ctx, 0, -s * 0.3, 0, s * 0.08, palette, lw);
+  drawStitchSeam(ctx, -w * 0.42, -s * 0.1, w * 0.42, -s * 0.1, palette, lw);
 
-  // Lower seat pad
+  // Lower seat pad + stitch
   fillStrokeRect(ctx, -w * 0.44, s * 0.12, w * 0.88, s * 0.22, v.pad, palette.equipStroke, lw);
+  drawStitchSeam(ctx, -w * 0.36, s * 0.23, w * 0.36, s * 0.23, palette, lw);
 
   // Flanking pair of dumbbells
   for (const side of [-1, 1]) {
@@ -237,30 +370,42 @@ function drawDeadliftPlatform(
   lw: number,
 ): void {
   const half = s * 0.46;
-  // Steel perimeter border
-  fillStrokeRect(ctx, -half, -half, half * 2, half * 2, palette.rubber, v.frame, Math.max(1.2, lw * 1.2));
+  const wingW = s * 0.17;
+  drawDropShadow(ctx, -half, -half, half * 2, half * 2, s * 0.045, palette);
 
-  // Center oak lifting inlay
-  const inlayW = half * 0.92;
-  fillStrokeRect(
-    ctx,
-    -inlayW * 0.5,
-    -half + lw,
-    inlayW,
-    half * 2 - lw * 2,
-    palette.wood,
-    palette.woodGrain,
-    lw * 0.7,
-  );
-  // Oak plank grain lines
+  // Rubber bumper wings (left + right) with grip speck flecks
+  fillStrokeRect(ctx, -half, -half, wingW, half * 2, palette.rubber, v.frame, Math.max(1.2, lw * 1.2));
+  fillStrokeRect(ctx, half - wingW, -half, wingW, half * 2, palette.rubber, v.frame, Math.max(1.2, lw * 1.2));
+  ctx.fillStyle = palette.rubberSpeck;
+  for (const [ox, oy] of [
+    [-half + wingW * 0.5, -half * 0.55],
+    [-half + wingW * 0.5, half * 0.55],
+    [half - wingW * 0.5, -half * 0.55],
+    [half - wingW * 0.5, half * 0.55],
+  ]) {
+    ctx.fillRect(ox, oy, Math.max(1.2, s * 0.012), Math.max(1.2, s * 0.012));
+  }
+
+  // Center oak lifting inlay with plank seams + grain
+  const inlayX0 = -half + wingW;
+  const inlayW = half * 2 - wingW * 2;
+  fillStrokeRect(ctx, inlayX0, -half + lw, inlayW, half * 2 - lw * 2, palette.wood, palette.woodGrain, lw * 0.7);
   ctx.strokeStyle = palette.woodGrain;
   ctx.lineWidth = Math.max(0.5, lw * 0.5);
-  for (const gx of [-inlayW * 0.22, 0, inlayW * 0.22]) {
+  for (let p = 1; p <= 3; p++) {
+    const px = inlayX0 + (inlayW * p) / 4;
     ctx.beginPath();
-    ctx.moveTo(gx, -half + lw * 2);
-    ctx.lineTo(gx, half - lw * 2);
+    ctx.moveTo(px, -half + lw * 2);
+    ctx.lineTo(px, half - lw * 2);
     ctx.stroke();
   }
+  // Central calibrated white lifting line
+  ctx.strokeStyle = palette.equipInnerLine;
+  ctx.lineWidth = Math.max(0.8, lw * 0.7);
+  ctx.beginPath();
+  ctx.moveTo(0, -half + lw * 2);
+  ctx.lineTo(0, half - lw * 2);
+  ctx.stroke();
 
   // Competition loaded Olympic bar with 3 calibrated bumper pairs
   drawBarbell(ctx, -s * 0.06, s * 0.92, 3, palette, lw);
@@ -279,16 +424,34 @@ function drawCableTower(
 
   // Main weight stack housing
   fillStrokeRect(ctx, -bw * 0.5, -s * 0.34, bw, bh, v.frame, palette.equipStroke, lw);
-  // Internal stack plates lines
+  // Individual selectorized stack plates
   ctx.strokeStyle = palette.metalLight;
   ctx.lineWidth = Math.max(0.6, lw * 0.6);
-  for (let i = 1; i <= 3; i++) {
-    const yy = -s * 0.34 + (bh * i) / 4;
+  for (let i = 1; i <= 6; i++) {
+    const yy = -s * 0.34 + (bh * i) / 7;
     ctx.beginPath();
     ctx.moveTo(-bw * 0.38, yy);
     ctx.lineTo(bw * 0.38, yy);
     ctx.stroke();
   }
+  // Top selector plate accent marker + center selector shaft
+  fillStrokeRect(ctx, -bw * 0.06, -s * 0.34 + lw, bw * 0.12, s * 0.05, v.accent, palette.equipStroke, lw * 0.6);
+  ctx.strokeStyle = palette.metalMid;
+  ctx.lineWidth = Math.max(0.8, lw * 0.8);
+  ctx.beginPath();
+  ctx.moveTo(0, -s * 0.34 + lw);
+  ctx.lineTo(0, -s * 0.34 + bh);
+  ctx.stroke();
+
+  // Twin chrome guide rods
+  ctx.strokeStyle = palette.chrome;
+  ctx.lineWidth = Math.max(0.7, lw * 0.7);
+  ctx.beginPath();
+  ctx.moveTo(-bw * 0.32, -s * 0.34 + lw);
+  ctx.lineTo(-bw * 0.32, -s * 0.34 + bh);
+  ctx.moveTo(bw * 0.32, -s * 0.34 + lw);
+  ctx.lineTo(bw * 0.32, -s * 0.34 + bh);
+  ctx.stroke();
 
   // Forward pulley boom & twin stabilizer arms
   ctx.strokeStyle = palette.metalLight;
@@ -330,8 +493,16 @@ function drawCableCrossover(
   drawDropShadow(ctx, -xOff - towerW * 0.5, -towerH * 0.5, towerW, towerH, s * 0.04, palette);
   drawDropShadow(ctx, xOff - towerW * 0.5, -towerH * 0.5, towerW, towerH, s * 0.04, palette);
 
-  // Overhead crossbeam bridge
+  // Overhead crossbeam bridge + truss braces
   fillStrokeRect(ctx, -xOff, -s * 0.07, xOff * 2, s * 0.14, v.frame, palette.equipStroke, lw);
+  ctx.strokeStyle = palette.metalMid;
+  ctx.lineWidth = Math.max(0.7, lw * 0.7);
+  ctx.beginPath();
+  ctx.moveTo(-xOff * 0.5, -s * 0.07);
+  ctx.lineTo(-xOff * 0.5 + s * 0.1, 0);
+  ctx.lineTo(-xOff * 0.5 + s * 0.2, -s * 0.07);
+  ctx.stroke();
+
   // Center pull-up grips
   ctx.strokeStyle = palette.chrome;
   ctx.lineWidth = Math.max(1, lw);
@@ -342,9 +513,28 @@ function drawCableCrossover(
   ctx.lineTo(s * 0.12, s * 0.11);
   ctx.stroke();
 
-  // Left & right weight stacks
-  fillStrokeRect(ctx, -xOff - towerW * 0.5, -towerH * 0.5, towerW, towerH, v.frame, palette.equipStroke, lw);
-  fillStrokeRect(ctx, xOff - towerW * 0.5, -towerH * 0.5, towerW, towerH, v.frame, palette.equipStroke, lw);
+  // Left & right weight stacks + individual plates + guide rods
+  for (const dir of [-1, 1]) {
+    const tx = dir * xOff;
+    fillStrokeRect(ctx, tx - towerW * 0.5, -towerH * 0.5, towerW, towerH, v.frame, palette.equipStroke, lw);
+    ctx.strokeStyle = palette.metalLight;
+    ctx.lineWidth = Math.max(0.6, lw * 0.6);
+    for (let i = 1; i <= 4; i++) {
+      const yy = -towerH * 0.5 + (towerH * i) / 5;
+      ctx.beginPath();
+      ctx.moveTo(tx - towerW * 0.38, yy);
+      ctx.lineTo(tx + towerW * 0.38, yy);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = palette.chrome;
+    ctx.lineWidth = Math.max(0.6, lw * 0.6);
+    ctx.beginPath();
+    ctx.moveTo(tx - towerW * 0.26, -towerH * 0.5 + lw);
+    ctx.lineTo(tx - towerW * 0.26, towerH * 0.5 - lw);
+    ctx.moveTo(tx + towerW * 0.26, -towerH * 0.5 + lw);
+    ctx.lineTo(tx + towerW * 0.26, towerH * 0.5 - lw);
+    ctx.stroke();
+  }
 
   // Inward cable lines & D-handles
   ctx.strokeStyle = palette.chrome;
@@ -361,6 +551,11 @@ function drawCableCrossover(
     ctx.beginPath();
     ctx.arc(hx, s * 0.28, Math.max(1.6, s * 0.045), 0, Math.PI * 2);
     ctx.fill();
+    ctx.strokeStyle = palette.chrome;
+    ctx.lineWidth = Math.max(0.7, lw * 0.7);
+    ctx.beginPath();
+    ctx.arc(hx, s * 0.28, Math.max(1.6, s * 0.045), 0, Math.PI * 2);
+    ctx.stroke();
   }
 }
 
@@ -372,12 +567,36 @@ function drawLatPulldown(
   lw: number,
 ): void {
   drawDropShadow(ctx, -s * 0.22, -s * 0.38, s * 0.44, s * 0.72, s * 0.04, palette);
-  // Weight stack rear column
+  // Weight stack rear column with individual plates
   fillStrokeRect(ctx, -s * 0.22, -s * 0.38, s * 0.44, s * 0.24, v.frame, palette.equipStroke, lw);
+  ctx.strokeStyle = palette.metalLight;
+  ctx.lineWidth = Math.max(0.6, lw * 0.6);
+  for (let i = 1; i <= 4; i++) {
+    const yy = -s * 0.38 + (s * 0.24 * i) / 5;
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.17, yy);
+    ctx.lineTo(s * 0.17, yy);
+    ctx.stroke();
+  }
+  // Chrome guide rods
+  ctx.strokeStyle = palette.chrome;
+  ctx.lineWidth = Math.max(0.6, lw * 0.6);
+  ctx.beginPath();
+  ctx.moveTo(-s * 0.15, -s * 0.36);
+  ctx.lineTo(-s * 0.15, -s * 0.16);
+  ctx.moveTo(s * 0.15, -s * 0.36);
+  ctx.lineTo(s * 0.15, -s * 0.16);
+  ctx.stroke();
+  // Top pulley wheel
+  ctx.fillStyle = v.accent;
+  ctx.beginPath();
+  ctx.arc(0, -s * 0.14, Math.max(1.8, s * 0.05), 0, Math.PI * 2);
+  ctx.fill();
   // Spine rail
   fillStrokeRect(ctx, -s * 0.06, -s * 0.14, s * 0.12, s * 0.48, palette.metalMid, palette.equipStroke, lw * 0.7);
-  // Seat pad
+  // Seat pad + stitch
   fillStrokeRect(ctx, -s * 0.14, s * 0.1, s * 0.28, s * 0.26, v.pad, palette.equipStroke, lw);
+  drawStitchSeam(ctx, 0, s * 0.14, 0, s * 0.32, palette, lw);
   // Knee roller pads
   fillStrokeRect(ctx, -s * 0.22, -s * 0.02, s * 0.44, s * 0.08, palette.padDark, palette.equipStroke, lw * 0.7);
   // Wide curved lat bar
@@ -516,11 +735,23 @@ function drawLegPress(
   drawDropShadow(ctx, -s * 0.3, -s * 0.42, s * 0.6, s * 0.84, s * 0.04, palette);
   // Main frame rails
   fillStrokeRect(ctx, -s * 0.28, -s * 0.4, s * 0.56, s * 0.8, v.frame, palette.equipStroke, lw);
-  // Diamond-plate footplate at front
+  // Diamond-plate footplate with slip hatch
   fillStrokeRect(ctx, -s * 0.24, -s * 0.36, s * 0.48, s * 0.22, palette.metalLight, palette.equipStroke, lw);
-  // Side weight plate horns
-  fillStrokeRect(ctx, -s * 0.4, -s * 0.24, s * 0.12, s * 0.18, palette.plateRed, palette.equipStroke, lw * 0.7);
-  fillStrokeRect(ctx, s * 0.28, -s * 0.24, s * 0.12, s * 0.18, palette.plateRed, palette.equipStroke, lw * 0.7);
+  ctx.strokeStyle = palette.equipInnerLine;
+  ctx.lineWidth = Math.max(0.5, lw * 0.5);
+  for (let fx = -s * 0.2; fx <= s * 0.2; fx += s * 0.07) {
+    ctx.beginPath();
+    ctx.moveTo(fx, -s * 0.33);
+    ctx.lineTo(fx + s * 0.055, -s * 0.16);
+    ctx.stroke();
+  }
+  // Side weight horns with two stacked plates
+  for (let idx = 0; idx < 2; idx++) {
+    const hx = idx === 0 ? -s * 0.4 : s * 0.28;
+    fillStrokeRect(ctx, hx, -s * 0.26, s * 0.12, s * 0.2, palette.metalMid, palette.equipStroke, lw * 0.6);
+    fillStrokeRect(ctx, hx, -s * 0.24, s * 0.12, s * 0.12, palette.plateRed, palette.equipStroke, lw * 0.6);
+    fillStrokeRect(ctx, hx, -s * 0.1, s * 0.12, s * 0.12, palette.plateBlue, palette.equipStroke, lw * 0.6);
+  }
   // Twin chrome slide rails
   ctx.strokeStyle = palette.chrome;
   ctx.lineWidth = Math.max(1, lw);
@@ -530,8 +761,10 @@ function drawLegPress(
   ctx.moveTo(s * 0.16, -s * 0.14);
   ctx.lineTo(s * 0.16, s * 0.12);
   ctx.stroke();
-  // Cushioned backrest + seat
+  // Cushioned backrest + seat with stitching
   fillStrokeRect(ctx, -s * 0.2, s * 0.08, s * 0.4, s * 0.28, v.pad, palette.equipStroke, lw);
+  drawStitchSeam(ctx, 0, s * 0.12, 0, s * 0.32, palette, lw);
+  drawStitchSeam(ctx, -s * 0.16, s * 0.2, s * 0.16, s * 0.2, palette, lw);
 }
 
 function drawSmithMachine(
@@ -543,9 +776,26 @@ function drawSmithMachine(
 ): void {
   const half = s * 0.42;
   drawDropShadow(ctx, -half, -half * 0.85, half * 2, half * 1.7, s * 0.04, palette);
-  // Side tower housings
-  fillStrokeRect(ctx, -half, -half * 0.8, s * 0.14, half * 1.6, v.frame, palette.equipStroke, lw);
-  fillStrokeRect(ctx, half - s * 0.14, -half * 0.8, s * 0.14, half * 1.6, v.frame, palette.equipStroke, lw);
+  // Side tower housings with counterweight plates + guide rods
+  for (const dir of [-1, 1]) {
+    const tx = dir < 0 ? -half : half - s * 0.14;
+    fillStrokeRect(ctx, tx, -half * 0.8, s * 0.14, half * 1.6, v.frame, palette.equipStroke, lw);
+    ctx.strokeStyle = palette.metalLight;
+    ctx.lineWidth = Math.max(0.55, lw * 0.55);
+    for (let i = 1; i <= 5; i++) {
+      const yy = -half * 0.8 + (half * 1.6 * i) / 6;
+      ctx.beginPath();
+      ctx.moveTo(tx + s * 0.02, yy);
+      ctx.lineTo(tx + s * 0.12, yy);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = palette.chrome;
+    ctx.lineWidth = Math.max(0.6, lw * 0.6);
+    ctx.beginPath();
+    ctx.moveTo(tx + s * 0.07, -half * 0.8 + lw);
+    ctx.lineTo(tx + s * 0.07, half * 0.8 - lw);
+    ctx.stroke();
+  }
   // Rear cross-brace
   fillStrokeRect(ctx, -half + s * 0.14, -half * 0.72, half * 2 - s * 0.28, s * 0.1, v.frame, palette.equipStroke, lw * 0.8);
   // Counterbalanced linear bar + plates
@@ -564,8 +814,10 @@ function drawPreacherCurl(
   fillStrokeRect(ctx, -s * 0.14, -s * 0.3, s * 0.28, s * 0.62, v.frame, palette.equipStroke, lw);
   // Wide angled arm pad
   fillStrokeRect(ctx, -s * 0.26, -s * 0.26, s * 0.52, s * 0.22, v.pad, palette.equipStroke, lw);
+  drawStitchSeam(ctx, -s * 0.2, -s * 0.15, s * 0.2, -s * 0.15, palette, lw);
   // Contoured seat
   fillStrokeRect(ctx, -s * 0.14, s * 0.1, s * 0.28, s * 0.2, v.pad, palette.equipStroke, lw);
+  drawStitchSeam(ctx, 0, s * 0.14, 0, s * 0.26, palette, lw);
   // EZ-curl cambered bar resting in cradle
   ctx.strokeStyle = palette.chrome;
   ctx.lineWidth = Math.max(1.2, lw * 1.2);
@@ -586,9 +838,15 @@ function drawRowingMachine(
   lw: number,
 ): void {
   drawDropShadow(ctx, -s * 0.12, -s * 0.42, s * 0.24, s * 0.84, s * 0.04, palette);
-  // Monorail
+  // Monorail with track seam
   fillStrokeRect(ctx, -s * 0.055, -s * 0.26, s * 0.11, s * 0.68, palette.metalLight, palette.equipStroke, lw * 0.8);
-  // Front flywheel fan housing
+  ctx.strokeStyle = palette.metalDark;
+  ctx.lineWidth = Math.max(0.5, lw * 0.5);
+  ctx.beginPath();
+  ctx.moveTo(0, -s * 0.26);
+  ctx.lineTo(0, s * 0.4);
+  ctx.stroke();
+  // Front flywheel fan housing + spokes
   ctx.fillStyle = v.frame;
   ctx.beginPath();
   ctx.arc(0, -s * 0.3, s * 0.14, 0, Math.PI * 2);
@@ -596,20 +854,37 @@ function drawRowingMachine(
   ctx.strokeStyle = palette.equipStroke;
   ctx.lineWidth = lw;
   ctx.stroke();
-  // Flywheel vent ring
-  ctx.strokeStyle = palette.chrome;
+  ctx.strokeStyle = palette.metalLight;
   ctx.lineWidth = Math.max(0.7, lw * 0.7);
+  for (let a = 0; a < 6; a++) {
+    const ang = (a / 6) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(0, -s * 0.3);
+    ctx.lineTo(Math.cos(ang) * s * 0.12, -s * 0.3 + Math.sin(ang) * s * 0.12);
+    ctx.stroke();
+  }
+  // Flywheel hub
+  ctx.strokeStyle = palette.chrome;
   ctx.beginPath();
   ctx.arc(0, -s * 0.3, s * 0.07, 0, Math.PI * 2);
   ctx.stroke();
 
   // Rear leg stabilizer
   fillStrokeRect(ctx, -s * 0.18, s * 0.38, s * 0.36, s * 0.06, v.frame, palette.equipStroke, lw * 0.7);
-  // Foot stretchers
+  // Foot stretchers with straps
   fillStrokeRect(ctx, -s * 0.16, -s * 0.12, s * 0.1, s * 0.14, palette.padDark, palette.equipStroke, lw * 0.7);
   fillStrokeRect(ctx, s * 0.06, -s * 0.12, s * 0.1, s * 0.14, palette.padDark, palette.equipStroke, lw * 0.7);
-  // Sliding seat
+  ctx.strokeStyle = palette.chrome;
+  ctx.lineWidth = Math.max(0.7, lw * 0.7);
+  ctx.beginPath();
+  ctx.moveTo(-s * 0.14, -s * 0.08);
+  ctx.lineTo(-s * 0.1, -s * 0.08);
+  ctx.moveTo(s * 0.08, -s * 0.08);
+  ctx.lineTo(s * 0.12, -s * 0.08);
+  ctx.stroke();
+  // Sliding seat with ridge
   fillStrokeRect(ctx, -s * 0.12, s * 0.08, s * 0.24, s * 0.14, v.pad, palette.equipStroke, lw * 0.8);
+  drawStitchSeam(ctx, 0, s * 0.12, 0, s * 0.18, palette, lw);
   // T-handle
   ctx.strokeStyle = palette.chrome;
   ctx.lineWidth = Math.max(1.2, lw * 1.2);
@@ -631,23 +906,31 @@ function drawTreadmill(
   drawDropShadow(ctx, -tw * 0.5, -th * 0.5, tw, th, s * 0.04, palette);
   // Outer side rails
   fillStrokeRect(ctx, -tw * 0.5, -th * 0.5, tw, th, palette.metalMid, palette.equipStroke, lw);
-  // Dark running belt
+  // Side hand grips
+  fillStrokeRect(ctx, -tw * 0.5, -th * 0.24, s * 0.06, th * 0.72, palette.metalLight, palette.equipStroke, lw * 0.6);
+  fillStrokeRect(ctx, tw * 0.5 - s * 0.06, -th * 0.24, s * 0.06, th * 0.72, palette.metalLight, palette.equipStroke, lw * 0.6);
+  // Dark running belt + slats
   const beltW = tw * 0.72;
   const beltH = th * 0.72;
   fillStrokeRect(ctx, -beltW * 0.5, -th * 0.24, beltW, beltH, palette.padDark, palette.equipStroke, lw * 0.8);
-  // Belt slat lines
   ctx.strokeStyle = palette.equipInnerLine;
   ctx.lineWidth = Math.max(0.6, lw * 0.6);
-  for (let i = 1; i <= 5; i++) {
-    const yy = -th * 0.24 + (beltH * i) / 6;
+  for (let i = 1; i <= 7; i++) {
+    const yy = -th * 0.24 + (beltH * i) / 8;
     ctx.beginPath();
     ctx.moveTo(-beltW * 0.42, yy);
     ctx.lineTo(beltW * 0.42, yy);
     ctx.stroke();
   }
-  // Front upright console + display screen
+  // Front upright console + display + button row
   fillStrokeRect(ctx, -tw * 0.52, -th * 0.5, tw * 1.04, th * 0.22, v.frame, palette.equipStroke, lw);
   fillStrokeRect(ctx, -tw * 0.28, -th * 0.45, tw * 0.56, th * 0.11, palette.carGlass, palette.chrome, lw * 0.7);
+  ctx.fillStyle = palette.chrome;
+  for (const bx of [-tw * 0.22, 0, tw * 0.22]) {
+    ctx.beginPath();
+    ctx.arc(bx, -th * 0.32, Math.max(1, s * 0.02), 0, Math.PI * 2);
+    ctx.fill();
+  }
 }
 
 function drawBikeErg(
@@ -663,8 +946,28 @@ function drawBikeErg(
   fillStrokeRect(ctx, -s * 0.2, s * 0.28, s * 0.4, s * 0.07, v.frame, palette.equipStroke, lw * 0.7);
   // Frame spine
   fillStrokeRect(ctx, -s * 0.06, -s * 0.3, s * 0.12, s * 0.6, v.frame, palette.equipStroke, lw * 0.8);
-  // Front fan wheel (narrow oval top-down)
+  // Chain line
+  ctx.strokeStyle = palette.chrome;
+  ctx.lineWidth = Math.max(0.7, lw * 0.7);
+  ctx.beginPath();
+  ctx.moveTo(0, -s * 0.16);
+  ctx.lineTo(0, 0);
+  ctx.stroke();
+  // Front fan wheel (narrow oval top-down) + blades + hub
   fillStrokeRect(ctx, -s * 0.09, -s * 0.34, s * 0.18, s * 0.26, palette.metalMid, palette.equipStroke, lw);
+  ctx.strokeStyle = palette.metalLight;
+  ctx.lineWidth = Math.max(0.6, lw * 0.6);
+  for (let i = 1; i <= 3; i++) {
+    const fx = -s * 0.09 + (s * 0.18 * i) / 4;
+    ctx.beginPath();
+    ctx.moveTo(fx, -s * 0.32);
+    ctx.lineTo(fx, -s * 0.08);
+    ctx.stroke();
+  }
+  ctx.fillStyle = palette.chrome;
+  ctx.beginPath();
+  ctx.arc(0, -s * 0.21, Math.max(1.2, s * 0.028), 0, Math.PI * 2);
+  ctx.fill();
   // Bullhorn handlebars
   ctx.strokeStyle = palette.chrome;
   ctx.lineWidth = Math.max(1.4, lw * 1.4);
@@ -676,10 +979,14 @@ function drawBikeErg(
   ctx.moveTo(-s * 0.26, -s * 0.14);
   ctx.lineTo(s * 0.26, -s * 0.14);
   ctx.stroke();
-  // Pedals
+  // Crank + pedals
   fillStrokeRect(ctx, -s * 0.22, 0, s * 0.12, s * 0.06, palette.metalLight, palette.equipStroke, lw * 0.6);
   fillStrokeRect(ctx, s * 0.1, s * 0.04, s * 0.12, s * 0.06, palette.metalLight, palette.equipStroke, lw * 0.6);
-  // Saddle
+  ctx.fillStyle = palette.metalDark;
+  ctx.beginPath();
+  ctx.arc(0, 0.02, Math.max(1.2, s * 0.03), 0, Math.PI * 2);
+  ctx.fill();
+  // Saddle with nose + stitch
   ctx.fillStyle = v.pad;
   ctx.beginPath();
   ctx.ellipse(0, s * 0.2, s * 0.08, s * 0.12, 0, 0, Math.PI * 2);
@@ -687,6 +994,7 @@ function drawBikeErg(
   ctx.strokeStyle = palette.equipStroke;
   ctx.lineWidth = lw * 0.8;
   ctx.stroke();
+  drawStitchSeam(ctx, 0, s * 0.16, 0, s * 0.24, palette, lw);
 }
 
 function drawSkiErg(
@@ -772,8 +1080,30 @@ function drawFrontDesk(
   ctx.fill();
   ctx.stroke();
 
-  // Monitor terminal on counter
-  fillStrokeRect(ctx, -s * 0.12, -s * 0.2, s * 0.24, s * 0.09, palette.metalDark, palette.chrome, lw * 0.7);
+  // Timber ring sheen
+  ctx.strokeStyle = palette.woodEquipDark;
+  ctx.lineWidth = Math.max(0.6, lw * 0.6);
+  ctx.beginPath();
+  ctx.arc(0, s * 0.14, s * 0.38, Math.PI, 0, false);
+  ctx.stroke();
+
+  // Dual monitors on the counter brow
+  fillStrokeRect(ctx, -s * 0.18, -s * 0.24, s * 0.16, s * 0.09, palette.metalDark, palette.chrome, lw * 0.7);
+  fillStrokeRect(ctx, s * 0.02, -s * 0.24, s * 0.16, s * 0.09, palette.metalDark, palette.chrome, lw * 0.7);
+  // Keyboard + access card reader
+  fillStrokeRect(ctx, -s * 0.1, -s * 0.11, s * 0.2, s * 0.06, palette.metalLight, palette.equipStroke, lw * 0.6);
+  fillStrokeRect(ctx, s * 0.22, -s * 0.14, s * 0.07, s * 0.05, palette.ceramic, palette.equipStroke, lw * 0.6);
+  // Staff espresso cup
+  ctx.fillStyle = palette.ceramic;
+  ctx.beginPath();
+  ctx.arc(-s * 0.24, -s * 0.12, s * 0.035, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = palette.equipStroke;
+  ctx.lineWidth = lw * 0.6;
+  ctx.stroke();
+  // Central cash drawer
+  fillStrokeRect(ctx, -s * 0.06, -s * 0.02, s * 0.12, s * 0.05, palette.metalMid, palette.equipStroke, lw * 0.6);
+
   // Staff swivel chair behind counter
   ctx.fillStyle = v.pad;
   ctx.beginPath();
@@ -851,21 +1181,56 @@ function drawEspressoBar(
   const cw = s * 0.88;
   const ch = s * 0.44;
   drawDropShadow(ctx, -cw * 0.5, -s * 0.36, cw, ch, s * 0.04, palette);
-  // Timber counter
+
+  // Timber counter with grain
   fillStrokeRect(ctx, -cw * 0.5, -s * 0.36, cw, ch, palette.woodEquip, palette.equipStroke, lw);
-  // Dual-group stainless espresso machine
-  fillStrokeRect(ctx, -cw * 0.36, -s * 0.28, cw * 0.44, ch * 0.56, palette.chrome, palette.equipStroke, lw * 0.8);
-  for (const gx of [-cw * 0.24, -cw * 0.06]) {
+  ctx.strokeStyle = palette.woodEquipDark;
+  ctx.lineWidth = Math.max(0.6, lw * 0.6);
+  for (let i = 1; i <= 3; i++) {
+    const gy = -s * 0.36 + (ch * i) / 4;
+    ctx.beginPath();
+    ctx.moveTo(-cw * 0.46, gy);
+    ctx.lineTo(cw * 0.46, gy);
+    ctx.stroke();
+  }
+
+  // Dual-group stainless espresso machine body
+  fillStrokeRect(ctx, -cw * 0.36, -s * 0.3, cw * 0.44, ch * 0.6, palette.chrome, palette.equipStroke, lw * 0.8);
+  for (const gx of [-cw * 0.22, -cw * 0.04]) {
+    // Group head
     ctx.fillStyle = palette.metalDark;
     ctx.beginPath();
-    ctx.arc(gx, -s * 0.06, s * 0.045, 0, Math.PI * 2);
+    ctx.arc(gx, -s * 0.1, s * 0.045, 0, Math.PI * 2);
     ctx.fill();
+    // Portafilter handle projecting forward
+    ctx.strokeStyle = palette.metalDark;
+    ctx.lineWidth = Math.max(1, lw);
+    ctx.beginPath();
+    ctx.moveTo(gx, -s * 0.05);
+    ctx.lineTo(gx + s * 0.05, s * 0.03);
+    ctx.stroke();
   }
-  // Grinder + cup tray
+  // Drip tray + steam wand knob
+  fillStrokeRect(ctx, -cw * 0.32, s * 0.005, cw * 0.28, s * 0.05, palette.padDark, palette.equipStroke, lw * 0.6);
+  ctx.fillStyle = palette.metalDark;
+  ctx.beginPath();
+  ctx.arc(-cw * 0.3, -s * 0.23, s * 0.025, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Grinder with hopper + knock-box chute
   ctx.fillStyle = palette.metalDark;
   ctx.beginPath();
   ctx.arc(cw * 0.24, -s * 0.16, s * 0.08, 0, Math.PI * 2);
   ctx.fill();
+  ctx.fillStyle = palette.wallGlassFill;
+  ctx.beginPath();
+  ctx.arc(cw * 0.24, -s * 0.16, s * 0.04, 0, Math.PI * 2);
+  ctx.fill();
+  fillStrokeRect(ctx, cw * 0.12, -s * 0.08, s * 0.1, s * 0.07, palette.padDark, palette.equipStroke, lw * 0.6);
+
+  // Stacked ceramic cups
+  fillStrokeRect(ctx, cw * 0.04, -s * 0.27, cw * 0.09, s * 0.09, palette.ceramic, palette.equipStroke, lw * 0.6);
+
   // Two guest stools
   for (const sx of [-cw * 0.22, cw * 0.22]) {
     ctx.fillStyle = palette.padDark;
@@ -892,23 +1257,47 @@ function drawLockerBank(
 
   const bays = 4;
   const bayW = rw / bays;
-  ctx.strokeStyle = palette.equipStroke;
-  ctx.lineWidth = Math.max(0.7, lw * 0.75);
-  for (let i = 1; i < bays; i++) {
-    const lx = -rw * 0.5 + i * bayW;
-    ctx.beginPath();
-    ctx.moveTo(lx, -rh * 0.5);
-    ctx.lineTo(lx, rh * 0.5);
-    ctx.stroke();
-  }
-  // Door lip ticks along front edge
-  ctx.strokeStyle = palette.chrome;
-  ctx.lineWidth = Math.max(0.8, lw * 0.8);
+
+  // Individual doors: divider seams, twin handles, vent grilles, number plates
   for (let i = 0; i < bays; i++) {
-    const lx = -rw * 0.5 + (i + 0.25) * bayW;
+    const cx = -rw * 0.5 + (i + 0.5) * bayW;
+    // Per-door left/right panels
+    ctx.strokeStyle = palette.equipStroke;
+    ctx.lineWidth = Math.max(0.6, lw * 0.6);
     ctx.beginPath();
-    ctx.moveTo(lx, rh * 0.5);
-    ctx.lineTo(lx + bayW * 0.5, rh * 0.5);
+    ctx.moveTo(cx, -rh * 0.5);
+    ctx.lineTo(cx, rh * 0.5);
+    ctx.stroke();
+    // Twin door handles
+    ctx.fillStyle = palette.chrome;
+    ctx.fillRect(cx - s * 0.035, rh * 0.36, s * 0.03, s * 0.05);
+    ctx.fillRect(cx + s * 0.005, rh * 0.36, s * 0.03, s * 0.05);
+    // Vent grille slats
+    ctx.strokeStyle = palette.metalMid;
+    ctx.lineWidth = Math.max(0.5, lw * 0.5);
+    for (let vline = 1; vline <= 3; vline++) {
+      const vy = -rh * 0.4 + (rh * 0.34 * vline) / 4;
+      ctx.beginPath();
+      ctx.moveTo(cx + s * 0.03, vy);
+      ctx.lineTo(cx + s * 0.07, vy);
+      ctx.stroke();
+    }
+    // Number plate tick
+    ctx.fillStyle = palette.metalLight;
+    ctx.fillRect(cx - s * 0.03, -rh * 0.45, s * 0.06, s * 0.03);
+  }
+
+  // Front bench with oak slats
+  const benchW = rw * 0.86;
+  const benchH = s * 0.1;
+  fillStrokeRect(ctx, -benchW * 0.5, rh * 0.66, benchW, benchH, palette.wood, palette.equipStroke, lw * 0.7);
+  ctx.strokeStyle = palette.woodGrain;
+  ctx.lineWidth = Math.max(0.6, lw * 0.6);
+  for (let i = 1; i <= 3; i++) {
+    const bx = -benchW * 0.5 + (benchW * i) / 4;
+    ctx.beginPath();
+    ctx.moveTo(bx, rh * 0.66);
+    ctx.lineTo(bx, rh * 0.66 + benchH);
     ctx.stroke();
   }
 }
@@ -1012,7 +1401,7 @@ function drawLapPoolSymbol(
     return;
   }
 
-  // Standalone lap pool tile emblem (4 mini lanes + starting blocks)
+  // Standalone lap pool tile emblem (4 mini lanes + starting blocks + floats + ladders)
   const w = s * 0.88;
   const h = s * 0.72;
   fillStrokeRect(ctx, -w * 0.5, -h * 0.5, w, h, palette.poolCoping, palette.equipStroke, lw);
@@ -1025,14 +1414,46 @@ function drawLapPoolSymbol(
   ctx.fillStyle = grad;
   ctx.fillRect(-iw * 0.5, -ih * 0.5, iw, ih);
 
-  // 3 lane dividers (creating 4 lanes)
-  ctx.strokeStyle = palette.poolRopeFloatB;
-  ctx.lineWidth = Math.max(0.7, lw * 0.7);
+  // 3 lane-dividing ropes with alternating buoy floats
   for (let i = 1; i <= 3; i++) {
     const ly = -ih * 0.5 + (ih * i) / 4;
+    ctx.strokeStyle = palette.poolRopeFloatB;
+    ctx.lineWidth = Math.max(0.7, lw * 0.7);
     ctx.beginPath();
     ctx.moveTo(-iw * 0.5, ly);
     ctx.lineTo(iw * 0.5, ly);
+    ctx.stroke();
+    const floats = 8;
+    for (let k = 0; k < floats; k += 2) {
+      const fx = -iw * 0.5 + (iw * (k + 0.5)) / floats;
+      ctx.fillStyle = palette.poolRopeFloatA;
+      ctx.beginPath();
+      ctx.arc(fx, ly, Math.max(1.2, s * 0.035), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Individual starting blocks on the start wall (left)
+  for (let i = 0; i < 4; i++) {
+    const laneCy = -ih * 0.5 + ((i + 0.5) * ih) / 4;
+    fillStrokeRect(ctx, -iw * 0.5 - s * 0.1, laneCy - s * 0.04, s * 0.1, s * 0.08, palette.poolBlock, palette.equipStroke, lw * 0.7);
+    ctx.strokeStyle = palette.equipStroke;
+    ctx.lineWidth = Math.max(0.5, lw * 0.5);
+    ctx.beginPath();
+    ctx.moveTo(-iw * 0.5 - s * 0.06, laneCy - s * 0.02);
+    ctx.lineTo(-iw * 0.5 - s * 0.06, laneCy + s * 0.02);
+    ctx.stroke();
+  }
+
+  // Stainless wall ladders on the far wall (right)
+  ctx.strokeStyle = palette.poolLadder;
+  ctx.lineWidth = Math.max(1, lw);
+  for (const dy of [-s * 0.1, s * 0.1]) {
+    ctx.beginPath();
+    ctx.moveTo(iw * 0.5 + s * 0.02, ih * 0.5 + dy);
+    ctx.lineTo(iw * 0.5 + s * 0.11, ih * 0.5 + dy);
+    ctx.moveTo(iw * 0.5 + s * 0.06, ih * 0.5 + dy - s * 0.03);
+    ctx.lineTo(iw * 0.5 + s * 0.06, ih * 0.5 + dy + s * 0.03);
     ctx.stroke();
   }
 }
@@ -1046,26 +1467,66 @@ function drawSaunaBench(
   const bw = s * 0.88;
   const bh = s * 0.52;
   drawDropShadow(ctx, -bw * 0.5, -bh * 0.5, bw, bh, s * 0.04, palette);
-  // Upper & lower cedar slatted tiers
-  fillStrokeRect(ctx, -bw * 0.5, -bh * 0.5, bw, bh, palette.saunaWood, palette.equipStroke, lw);
+
+  // Lower (rear) cedar tier
+  fillStrokeRect(ctx, -bw * 0.5, -bh * 0.5, bw, bh * 0.44, palette.saunaWood, palette.equipStroke, lw);
   ctx.strokeStyle = palette.saunaSlat;
   ctx.lineWidth = Math.max(0.75, lw * 0.75);
-  for (let i = 1; i <= 4; i++) {
-    const sy = -bh * 0.5 + (bh * i) / 5;
+  for (let i = 1; i <= 2; i++) {
+    const sy = -bh * 0.5 + (bh * 0.44 * i) / 3;
     ctx.beginPath();
     ctx.moveTo(-bw * 0.48, sy);
     ctx.lineTo(bw * 0.48, sy);
     ctx.stroke();
   }
-  // Subtle warm stove accent dot in corner
-  ctx.fillStyle = palette.metalDark;
+
+  // Upper (front) tier, tiered forward
+  fillStrokeRect(ctx, -bw * 0.47, -bh * 0.2, bw * 0.94, bh * 0.56, palette.saunaWood, palette.equipStroke, lw);
+  ctx.lineWidth = Math.max(0.75, lw * 0.75);
+  for (let i = 1; i <= 5; i++) {
+    const sy = -bh * 0.2 + (bh * 0.56 * i) / 6;
+    ctx.beginPath();
+    ctx.moveTo(-bw * 0.45, sy);
+    ctx.lineTo(bw * 0.45, sy);
+    ctx.stroke();
+  }
+
+  // Wood-fired heater with glowing stones
+  const hx = bw * 0.32;
+  const hy = bh * 0.16;
+  fillStrokeRect(ctx, hx - s * 0.1, hy - s * 0.1, s * 0.2, s * 0.2, palette.metalDark, palette.equipStroke, lw * 0.8);
+  const rocks: Array<[number, number]> = [
+    [-0.05, -0.03],
+    [0.0, -0.055],
+    [0.05, -0.02],
+    [-0.03, 0.0],
+    [0.03, 0.015],
+  ];
+  for (const [rx, ry] of rocks) {
+    ctx.fillStyle = palette.metalDark;
+    ctx.beginPath();
+    ctx.arc(hx + rx * s, hy + ry * s, s * 0.035, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = palette.saunaGlow;
+    ctx.beginPath();
+    ctx.arc(hx + rx * s, hy + ry * s, s * 0.018, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Cedar water bucket + ladle beside the heater
+  ctx.fillStyle = palette.woodEquip;
   ctx.beginPath();
-  ctx.arc(bw * 0.34, -bh * 0.32, s * 0.08, 0, Math.PI * 2);
+  ctx.arc(hx - s * 0.16, hy + s * 0.04, s * 0.05, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = palette.saunaGlow;
+  ctx.strokeStyle = palette.equipStroke;
+  ctx.lineWidth = lw * 0.7;
+  ctx.stroke();
+  ctx.strokeStyle = palette.chrome;
+  ctx.lineWidth = Math.max(0.8, lw * 0.8);
   ctx.beginPath();
-  ctx.arc(bw * 0.34, -bh * 0.32, s * 0.04, 0, Math.PI * 2);
-  ctx.fill();
+  ctx.moveTo(hx - s * 0.16, hy + s * 0.04);
+  ctx.lineTo(hx - s * 0.13, hy - s * 0.02);
+  ctx.stroke();
 }
 
 function drawShowerStall(
@@ -1086,21 +1547,49 @@ function drawShowerStall(
   ctx.moveTo(w * 0.46, -w * 0.46);
   ctx.lineTo(-w * 0.46, w * 0.46);
   ctx.stroke();
-  // Centered stainless rain shower rose & drain
+
+  // Ceiling rain-shower rose with nozzle sprinkles
+  const roseR = s * 0.12;
   ctx.fillStyle = palette.chrome;
   ctx.beginPath();
-  ctx.arc(0, 0, s * 0.1, 0, Math.PI * 2);
+  ctx.arc(0, -s * 0.08, roseR, 0, Math.PI * 2);
   ctx.fill();
   ctx.strokeStyle = palette.equipStroke;
   ctx.lineWidth = lw * 0.8;
   ctx.stroke();
-  // Glass partition lip along front
+  ctx.fillStyle = palette.metalDark;
+  for (let a = 0; a < 8; a++) {
+    const ang = (a / 8) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.arc(Math.cos(ang) * roseR * 0.55, -s * 0.08 + Math.sin(ang) * roseR * 0.55, Math.max(0.8, s * 0.012), 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Floor drain grid with slits
+  ctx.strokeStyle = palette.equipStroke;
+  ctx.lineWidth = lw * 0.6;
+  ctx.beginPath();
+  ctx.arc(s * 0.12, s * 0.32, s * 0.07, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(s * 0.12 - s * 0.07, s * 0.32);
+  ctx.lineTo(s * 0.12 + s * 0.07, s * 0.32);
+  ctx.moveTo(s * 0.12, s * 0.32 - s * 0.07);
+  ctx.lineTo(s * 0.12, s * 0.32 + s * 0.07);
+  ctx.stroke();
+
+  // L-shaped glass partition + door handle
   ctx.strokeStyle = palette.wallGlassFill;
   ctx.lineWidth = Math.max(1.5, lw * 1.5);
   ctx.beginPath();
   ctx.moveTo(-w * 0.5, w * 0.5);
-  ctx.lineTo(w * 0.16, w * 0.5);
+  ctx.lineTo(w * 0.2, w * 0.5);
+  ctx.lineTo(w * 0.2, -w * 0.22);
   ctx.stroke();
+  ctx.fillStyle = palette.chrome;
+  ctx.beginPath();
+  ctx.arc(w * 0.15, w * 0.32, Math.max(1, s * 0.018), 0, Math.PI * 2);
+  ctx.fill();
 }
 
 function drawChangingBench(
@@ -1116,12 +1605,21 @@ function drawChangingBench(
   fillStrokeRect(ctx, -bw * 0.5, -bh * 0.5, bw, bh, palette.wood, palette.equipStroke, lw);
   ctx.strokeStyle = palette.woodGrain;
   ctx.lineWidth = Math.max(0.7, lw * 0.7);
-  ctx.beginPath();
-  ctx.moveTo(-bw * 0.48, -bh * 0.16);
-  ctx.lineTo(bw * 0.48, -bh * 0.16);
-  ctx.moveTo(-bw * 0.48, bh * 0.16);
-  ctx.lineTo(bw * 0.48, bh * 0.16);
-  ctx.stroke();
+  // Longitudinal slat seams
+  for (let i = 1; i <= 4; i++) {
+    const sy = -bh * 0.5 + (bh * i) / 5;
+    ctx.beginPath();
+    ctx.moveTo(-bw * 0.48, sy);
+    ctx.lineTo(bw * 0.48, sy);
+    ctx.stroke();
+  }
+  // Cross-support braces
+  for (const bx of [-bw * 0.32, 0, bw * 0.32]) {
+    ctx.beginPath();
+    ctx.moveTo(bx, -bh * 0.5);
+    ctx.lineTo(bx, bh * 0.5);
+    ctx.stroke();
+  }
   // Steel end leg brackets
   fillStrokeRect(ctx, -bw * 0.4, -bh * 0.54, s * 0.06, bh * 1.08, palette.metalDark, undefined);
   fillStrokeRect(ctx, bw * 0.4 - s * 0.06, -bh * 0.54, s * 0.06, bh * 1.08, palette.metalDark, undefined);
