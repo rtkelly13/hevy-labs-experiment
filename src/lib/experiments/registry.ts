@@ -33,6 +33,17 @@ export const LAB_EXPERIMENTS: readonly LabExperiment[] = [
       'Multi-Floor Architectural Gym Atlas with two-way Hevy routine sync, live post-workout floorplan pulses, station heatmaps, superset risk audit, and A* workout replay.',
   },
   {
+    id: 'model-gym',
+    slug: 'model-gym',
+    title: 'Model Gym',
+    href: '/lab/model-gym',
+    category: 'Utility',
+    status: 'candidate',
+    requiredScopes: ['read-workout', 'read-routine'],
+    summary:
+      'On-the-rails 5-step guided gym questionnaire with UK regional templates (Village Gym Liverpool, Manchester Vault, Bristol 24/7, Edinburgh, Birmingham), OSM lookup, and 68 copyright-clean machine archetypes.',
+  },
+  {
     id: 'explorer',
     slug: 'explorer',
     title: 'Data Explorer',

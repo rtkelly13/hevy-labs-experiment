@@ -1,4 +1,8 @@
 import { GYM_SPEC_VERSION, type GymFloorTile, type GymSpec } from './schema';
+import {
+  compileQuestionnaireToGymSpec,
+  UK_REGIONAL_GYM_TEMPLATES,
+} from './questionnaireBuilder';
 
 function fillRect(
   x0: number,
@@ -829,3 +833,10 @@ export const PRESET_GYMS: readonly GymSpec[] = [
     ],
   },
 ];
+
+export const UK_REGIONAL_PRESETS: readonly GymSpec[] = UK_REGIONAL_GYM_TEMPLATES.map((tpl) =>
+  compileQuestionnaireToGymSpec({
+    ...tpl.draft,
+    id: `preset-${tpl.id}`,
+  }),
+);

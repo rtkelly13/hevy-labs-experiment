@@ -71,7 +71,7 @@ import {
 } from '@/lib/gym/mapper';
 import { computeSimsStatus, DEFAULT_LIFTER_APPEARANCE } from '@/lib/gym/motives';
 import { findStationStandTile, METERS_PER_TILE } from '@/lib/gym/pathfinding';
-import { PRESET_GYMS } from '@/lib/gym/presets';
+import { PRESET_GYMS, UK_REGIONAL_PRESETS } from '@/lib/gym/presets';
 import { downloadPrintCardPng } from '@/lib/gym/printExport';
 import { buildWorkoutReplay, sampleReplayAt, type AvatarFrameState } from '@/lib/gym/replay';
 import {
@@ -437,6 +437,7 @@ export function GymWorldStudio({ initialSnapshot, initialParams }: GymWorldStudi
     if (sharedGym) pushUnique(sharedGym);
     for (const custom of customGyms) pushUnique(custom);
     for (const preset of PRESET_GYMS) pushUnique(preset);
+    for (const ukPreset of UK_REGIONAL_PRESETS) pushUnique(ukPreset);
     return list;
   }, [customGyms, sharedGym]);
 

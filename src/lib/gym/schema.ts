@@ -120,6 +120,7 @@ export interface GymStation {
   rotation: StationRotation;
   label?: string;
   variant?: StationVariant;
+  machineArchetype?: string;
   hevyBinding?: HevyStationBinding;
 }
 
@@ -836,6 +837,9 @@ function parseLevel(
       }
       if (variant !== undefined) {
         station.variant = variant;
+      }
+      if (typeof s.machineArchetype === 'string' && s.machineArchetype.trim()) {
+        station.machineArchetype = s.machineArchetype.trim();
       }
       if (hevyBinding !== undefined) {
         station.hevyBinding = hevyBinding;
