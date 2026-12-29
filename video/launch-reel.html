@@ -1,0 +1,3473 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Architectural Gym Atlas — Product Launch Reel (GymSpec 0.1-beta)</title>
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    :root {
+      --ui-bg: #111419;
+      --ui-panel: #181d25;
+      --ui-border: rgba(255, 255, 255, 0.11);
+      --ui-text: #eef1f5;
+      --ui-muted: #939eab;
+      --ui-accent: #f47432;
+      --ui-accent-soft: rgba(244, 116, 50, 0.18);
+      --font-sans: -apple-system, BlinkMacSystemFont, "Helvetica Neue", "Inter", "Segoe UI", system-ui, sans-serif;
+      --font-mono: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--ui-bg);
+      color: var(--ui-text);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body.render-mode {
+      display: block;
+      background: #0a0e14;
+    }
+
+    body.render-mode #chrome {
+      display: none !important;
+    }
+
+    body.render-mode #stage-wrap {
+      padding: 0;
+      width: 100vw;
+      height: 100vh;
+    }
+
+    body.render-mode #reel-canvas {
+      width: 100vw;
+      height: 100vh;
+      max-width: none;
+      max-height: none;
+      border-radius: 0;
+      box-shadow: none;
+      border: none;
+    }
+
+    #app {
+      display: flex;
+      flex-direction: column;
+      width: 100vw;
+      height: 100vh;
+    }
+
+    #stage-wrap {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 18px 22px 12px;
+      position: relative;
+    }
+
+    #reel-canvas {
+      display: block;
+      max-width: 100%;
+      max-height: 100%;
+      border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+      background: #181c22;
+    }
+
+    #chrome {
+      flex: 0 0 auto;
+      background: var(--ui-panel);
+      border-top: 1px solid var(--ui-border);
+      padding: 10px 18px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      user-select: none;
+    }
+
+    .timeline-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .scrubber-wrap {
+      position: relative;
+      flex: 1 1 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .shot-markers {
+      position: relative;
+      height: 16px;
+      width: 100%;
+    }
+
+    .shot-marker-btn {
+      position: absolute;
+      top: 0;
+      height: 16px;
+      border: none;
+      background: transparent;
+      color: var(--ui-muted);
+      font-family: var(--font-mono);
+      font-size: 10px;
+      letter-spacing: 0.03em;
+      padding: 0 4px 0 5px;
+      border-left: 1px solid rgba(255, 255, 255, 0.16);
+      cursor: pointer;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      text-align: left;
+    }
+
+    .shot-marker-btn:hover {
+      color: #ffffff;
+      border-left-color: rgba(255, 255, 255, 0.45);
+    }
+
+    .shot-marker-btn.active {
+      color: #ffcf67;
+      border-left-color: #f47432;
+    }
+
+    #scrubber {
+      width: 100%;
+      height: 6px;
+      appearance: none;
+      -webkit-appearance: none;
+      background: rgba(255, 255, 255, 0.12);
+      border-radius: 3px;
+      outline: none;
+      cursor: pointer;
+    }
+
+    #scrubber::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #ffcf67;
+      border: 2px solid #181d25;
+      box-shadow: 0 0 0 1px #f47432;
+      cursor: pointer;
+    }
+
+    #scrubber::-moz-range-thumb {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #ffcf67;
+      border: 2px solid #181d25;
+      box-shadow: 0 0 0 1px #f47432;
+      cursor: pointer;
+    }
+
+    .controls-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .btn {
+      appearance: none;
+      border: 1px solid var(--ui-border);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--ui-text);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 6px 11px;
+      border-radius: 4px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .btn:hover {
+      background: rgba(255, 255, 255, 0.09);
+      border-color: rgba(255, 255, 255, 0.24);
+    }
+
+    .btn.primary {
+      background: var(--ui-accent-soft);
+      border-color: rgba(244, 116, 50, 0.55);
+      color: #ffd9a8;
+    }
+
+    .btn.primary:hover {
+      background: rgba(244, 116, 50, 0.28);
+    }
+
+    .segmented {
+      display: inline-flex;
+      border: 1px solid var(--ui-border);
+      border-radius: 4px;
+      overflow: hidden;
+    }
+
+    .segmented button {
+      appearance: none;
+      border: none;
+      border-right: 1px solid var(--ui-border);
+      background: rgba(255, 255, 255, 0.025);
+      color: var(--ui-muted);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 6px 10px;
+      cursor: pointer;
+    }
+
+    .segmented button:last-child {
+      border-right: none;
+    }
+
+    .segmented button:hover {
+      color: var(--ui-text);
+      background: rgba(255, 255, 255, 0.07);
+    }
+
+    .segmented button.active {
+      background: rgba(244, 116, 50, 0.2);
+      color: #ffcf67;
+    }
+
+    .timecode {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+      color: #e6ebf1;
+      min-width: 158px;
+      letter-spacing: 0.02em;
+    }
+
+    .timecode span {
+      color: var(--ui-muted);
+      font-size: 11px;
+    }
+
+    .meta-hint {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--ui-muted);
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <div id="stage-wrap">
+      <canvas id="reel-canvas" width="1280" height="720"></canvas>
+    </div>
+
+    <footer id="chrome" aria-label="Launch reel playback controls">
+      <div class="timeline-row">
+        <button id="play-btn" class="btn primary" type="button" title="Play / Pause (Space)">Pause</button>
+        <div class="timecode" id="timecode">00.00s <span>/ 24.00s · f0000</span></div>
+        <div class="scrubber-wrap">
+          <div class="shot-markers" id="shot-markers"></div>
+          <input id="scrubber" type="range" min="0" max="24" step="0.0166667" value="0" aria-label="Timeline scrubber" />
+        </div>
+      </div>
+
+      <div class="controls-row">
+        <div class="group">
+          <div class="segmented" id="variant-switcher" role="group" aria-label="Design treatment switcher">
+            <button type="button" data-variant="monograph" class="active">A Monograph</button>
+            <button type="button" data-variant="telemetry">B Telemetry</button>
+            <button type="button" data-variant="editorial">C Editorial</button>
+          </div>
+          <div class="segmented" id="aspect-switcher" role="group" aria-label="Aspect ratio switcher">
+            <button type="button" data-aspect="16:9" class="active">16:9</button>
+            <button type="button" data-aspect="1:1">1:1</button>
+          </div>
+        </div>
+
+        <div class="group">
+          <span class="meta-hint">Deterministic 60fps · window.seek(t)</span>
+          <button id="contact-btn" class="btn" type="button">Download Contact Sheet (4×3 PNG)</button>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      // =========================================================================
+      // 1. CONSTANTS, STORYBOARD METADATA & DESIGN VARIANTS (DATA-DRIVEN)
+      // =========================================================================
+
+      const REEL_DURATION = 24.0;
+      const REEL_FPS = 60;
+
+      const FONT_SANS = '-apple-system, BlinkMacSystemFont, "Helvetica Neue", "Inter", "Segoe UI", system-ui, sans-serif';
+      const FONT_MONO = '"SF Mono", "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace';
+
+      const REEL_SHOTS = [
+        {
+          id: '01',
+          code: '01 Hook',
+          start: 0.0,
+          end: 3.8,
+          sheet: 'SHEET A-01',
+          gym: 'Foundry Athletic Club · London · 3F',
+          floor: 'GF STRENGTH HALL',
+          headline: 'Every Set Grounded in Real Space',
+          subcopy: 'Solar Distance thermal blooms pulse across oak platforms as your Hevy session traces through the room.',
+          metricLabel: 'OAK PLATFORM RACK #1',
+          metricValue: '142.5 kg Squat · OHP Plateau 4w',
+          accentTag: 'HOOK LIVE · FRAME 0001',
+        },
+        {
+          id: '02',
+          code: '02 Multi-Floor',
+          start: 3.8,
+          end: 8.2,
+          sheet: 'SHEET A-02',
+          gym: 'Foundry Athletic Club · London · 3F',
+          floor: 'B1 POOL → L1 MEZZANINE',
+          headline: 'Multi-Floor Elevation & Wet Zones',
+          subcopy: 'Track basement 25m lap pools, cedar saunas, and atrium erg mezzanines inside one continuous spatial log.',
+          metricLabel: 'SESSION ELEVATION',
+          metricValue: '141m walked · 2F climbed',
+          accentTag: 'B1 -3.5m · GF 0.0m · L1 +4.2m',
+        },
+        {
+          id: '03',
+          code: '03 Porting',
+          start: 8.2,
+          end: 13.4,
+          sheet: 'SHEET A-03',
+          gym: 'Koto Swim (Tokyo) → WFH Studio (London)',
+          floor: 'CROSS-GYM PORTING',
+          headline: 'Port Routines Across Any Building',
+          subcopy: 'Swap missing machines with biomechanical equivalents, compress stair backtracking, and push straight to Hevy.',
+          metricLabel: 'PATH COMPRESSION',
+          metricValue: '136m → 55m · Saves 81m & 3 climbs',
+          accentTag: 'POST /v1/routines · SYNCED',
+        },
+        {
+          id: '04',
+          code: '04 Data Viz',
+          start: 13.4,
+          end: 17.8,
+          sheet: 'SHEET A-04',
+          gym: 'East River Iron (NYC) · Nordic Thermal (CPH)',
+          floor: 'INDOOR TELEMETRY',
+          headline: 'Desire Paths, Muscle Zones & 18:00 Crunch',
+          subcopy: 'Reveal traffic arteries, muscle-group territory, cross-floor superset risk, and peak-hour rack occupancy.',
+          metricLabel: 'PEAK OCCUPANCY',
+          metricValue: '18:00 Crunch · 94% Racks Busy',
+          accentTag: '4 MUSCLE ZONES · 3 FLOW ARTERIES',
+        },
+        {
+          id: '05',
+          code: '05 OSM Seed',
+          start: 17.8,
+          end: 21.4,
+          sheet: 'SHEET A-05',
+          gym: 'Public Footprint → GymSpec 0.1-beta',
+          floor: 'OPEN DATA PIPELINE',
+          headline: 'Public Footprints & Clean Taxonomy',
+          subcopy: 'Snap OpenStreetMap footprints onto orthographic grids at near-zero cost and normalize noisy Hevy machine tags.',
+          metricLabel: 'UNIT ECONOMICS',
+          metricValue: '$0.004/gym · $0.05/user/day cap',
+          accentTag: 'ODbL FOOTPRINT · TYPED ARCHETYPES',
+        },
+        {
+          id: '06',
+          code: '06 End',
+          start: 21.4,
+          end: 24.0,
+          sheet: 'SHEET A-06',
+          gym: 'Architectural Gym Atlas · 5 Simulated Gyms',
+          floor: '3-FLOOR ATLAS LOCKUP',
+          headline: 'ARCHITECTURAL GYM ATLAS',
+          subcopy: 'GymSpec 0.1-beta · Strava for indoor gym space · Built for Hevy Labs',
+          metricLabel: 'OPEN FLOORPLAN STANDARD',
+          metricValue: '5 Gyms · 3 Floors · Two-Way Hevy',
+          accentTag: 'GYMSPEC 0.1-BETA',
+        },
+      ];
+
+      // Shared palettes calibrated directly from src/components/gym/topdown/topdownPalette.ts
+      const SOLAR_RAMP = [
+        [5, 15, 30],
+        [56, 65, 167],
+        [152, 49, 102],
+        [207, 66, 56],
+        [244, 116, 50],
+        [255, 168, 65],
+        [255, 207, 103],
+      ];
+
+      const OCEAN_RAMP = [
+        [217, 247, 242],
+        [134, 222, 214],
+        [43, 184, 198],
+        [14, 134, 168],
+      ];
+
+      const MUSCLE_SWATCHES = {
+        QUADS: { hex: '#C45C3E', dark: '#422018', light: '#FCEAE4' },
+        CHEST: { hex: '#3F6E9C', dark: '#182C3E', light: '#E5F0FA' },
+        BACK: { hex: '#2F7D7A', dark: '#133332', light: '#E3F5F4' },
+        GLUTES: { hex: '#B85D68', dark: '#3F1F24', light: '#FAE8EB' },
+      };
+
+      const CONGESTION_COLORS = {
+        quiet: '#2E9E76',
+        moderate: '#D69E2E',
+        busy: '#E86A2C',
+        peak: '#D13438',
+      };
+
+      const DESIGN_THEMES = {
+        monograph: {
+          id: 'monograph',
+          name: 'A · Architectural Monograph',
+          layout: 'fullsheet',
+          isDark: false,
+          deskBg: '#181C22',
+          deskGrid: 'rgba(255,255,255,0.032)',
+          sheetBg: '#F4F2EC',
+          sheetHeader: '#EAE6DC',
+          sheetBorder: '#252A32',
+          sheetSubBorder: '#C7C1B5',
+          inkPrimary: '#1E232A',
+          inkSecondary: '#444C56',
+          inkMuted: '#6D747E',
+          floorConcrete: '#DCD8CF',
+          floorSeam: '#C6C1B6',
+          floorRubber: '#C8C5BC',
+          floorOak: '#D9B684',
+          floorOakAlt: '#CFA874',
+          floorOakGrain: '#B48D59',
+          floorTurf: '#7D9476',
+          floorTurfStripe: '#869D7F',
+          floorTile: '#E7E3D9',
+          floorTileGrout: '#D0CABE',
+          floorWetTile: '#C2CBCF',
+          floorPoolDeck: '#D8D3C8',
+          saunaWood: '#BA8551',
+          saunaSlat: '#966537',
+          voidBg: '#ECE9E1',
+          voidHatch: '#C4BEB2',
+          wallPoche: '#252A32',
+          wallStroke: '#15181E',
+          glassFill: '#C5DDE5',
+          glassFrame: '#3E4752',
+          doorArc: 'rgba(37, 42, 50, 0.42)',
+          stairFill: '#DDD9CF',
+          stairLine: '#383F48',
+          metalDark: '#262B33',
+          metalMid: '#58606C',
+          metalLight: '#8E97A4',
+          padDark: '#363C46',
+          accentPrimary: '#F47432',
+          accentSecondary: '#0E86A8',
+          accentGold: '#FFA841',
+          accentCoral: '#CF4238',
+          accentGreen: '#2E9E76',
+          routeCore: '#FFF8E4',
+          routeGlow: '#F47432',
+          routeAlt: '#2B5EA8',
+          cardBg: 'rgba(244, 242, 236, 0.94)',
+          cardBorder: '#252A32',
+          cardShadow: 'rgba(18, 22, 28, 0.22)',
+          badgeDarkBg: '#1E232A',
+          badgeDarkText: '#FFCF67',
+          radius: 3,
+        },
+        telemetry: {
+          id: 'telemetry',
+          name: 'B · Midnight Telemetry HUD',
+          layout: 'hud',
+          isDark: true,
+          deskBg: '#0A0E14',
+          deskGrid: 'rgba(34, 211, 238, 0.055)',
+          sheetBg: '#0E141D',
+          sheetHeader: '#121B27',
+          sheetBorder: '#22D3EE',
+          sheetSubBorder: '#1E3144',
+          inkPrimary: '#EAF4FF',
+          inkSecondary: '#A8C2DB',
+          inkMuted: '#6885A3',
+          floorConcrete: '#131C28',
+          floorSeam: '#1C2A3B',
+          floorRubber: '#101823',
+          floorOak: '#24221F',
+          floorOakAlt: '#1E1D1B',
+          floorOakGrain: '#383228',
+          floorTurf: '#142622',
+          floorTurfStripe: '#182E29',
+          floorTile: '#141E2B',
+          floorTileGrout: '#1E2C3E',
+          floorWetTile: '#11232E',
+          floorPoolDeck: '#152230',
+          saunaWood: '#2E2118',
+          saunaSlat: '#443022',
+          voidBg: '#0B1017',
+          voidHatch: '#1D2F42',
+          wallPoche: '#1F3145',
+          wallStroke: '#38BDF8',
+          glassFill: 'rgba(34, 211, 238, 0.22)',
+          glassFrame: '#22D3EE',
+          doorArc: 'rgba(56, 189, 248, 0.48)',
+          stairFill: '#14202E',
+          stairLine: '#38BDF8',
+          metalDark: '#233447',
+          metalMid: '#4C6B8A',
+          metalLight: '#8CB4D9',
+          padDark: '#1C2B3D',
+          accentPrimary: '#22D3EE',
+          accentSecondary: '#FFA841',
+          accentGold: '#FFCF67',
+          accentCoral: '#FB565B',
+          accentGreen: '#34D399',
+          routeCore: '#E0FCFF',
+          routeGlow: '#22D3EE',
+          routeAlt: '#FFA841',
+          cardBg: 'rgba(10, 14, 20, 0.92)',
+          cardBorder: 'rgba(34, 211, 238, 0.55)',
+          cardShadow: 'rgba(0, 0, 0, 0.65)',
+          badgeDarkBg: '#0A0E14',
+          badgeDarkText: '#22D3EE',
+          radius: 0,
+        },
+        editorial: {
+          id: 'editorial',
+          name: 'C · Split-Frame Storyboard',
+          layout: 'split',
+          isDark: false,
+          deskBg: '#16191F',
+          deskGrid: 'rgba(255, 255, 255, 0.03)',
+          sheetBg: '#F6F4EF',
+          sheetHeader: '#ECE8DF',
+          sheetBorder: '#232830',
+          sheetSubBorder: '#CEC8BC',
+          inkPrimary: '#1A1E24',
+          inkSecondary: '#474F59',
+          inkMuted: '#737B85',
+          railBg: '#161A20',
+          railCard: '#1F252E',
+          railBorder: 'rgba(255, 255, 255, 0.12)',
+          railInk: '#F4F2EC',
+          railMuted: '#99A3B0',
+          floorConcrete: '#E0DCD3',
+          floorSeam: '#CAC4B9',
+          floorRubber: '#CCC8BF',
+          floorOak: '#DBB885',
+          floorOakAlt: '#D0AA75',
+          floorOakGrain: '#B28C59',
+          floorTurf: '#7C9375',
+          floorTurfStripe: '#859C7E',
+          floorTile: '#EAE6DD',
+          floorTileGrout: '#D3CDC1',
+          floorWetTile: '#C3CDD1',
+          floorPoolDeck: '#DAD5CA',
+          saunaWood: '#BC8753',
+          saunaSlat: '#986739',
+          voidBg: '#EFECE5',
+          voidHatch: '#C6C0B4',
+          wallPoche: '#232830',
+          wallStroke: '#14171D',
+          glassFill: '#C3DCE5',
+          glassFrame: '#3E4854',
+          doorArc: 'rgba(35, 40, 48, 0.42)',
+          stairFill: '#DFDBD1',
+          stairLine: '#383F48',
+          metalDark: '#262B33',
+          metalMid: '#58606C',
+          metalLight: '#8E97A4',
+          padDark: '#363C46',
+          accentPrimary: '#F47432',
+          accentSecondary: '#2BB8C6',
+          accentGold: '#FFCF67',
+          accentCoral: '#CF4238',
+          accentGreen: '#2E9E76',
+          routeCore: '#FFF8E4',
+          routeGlow: '#F47432',
+          routeAlt: '#2B5EA8',
+          cardBg: 'rgba(246, 244, 239, 0.95)',
+          cardBorder: '#232830',
+          cardShadow: 'rgba(14, 18, 24, 0.24)',
+          badgeDarkBg: '#1A1E24',
+          badgeDarkText: '#FFCF67',
+          radius: 4,
+        },
+      };
+
+      // =========================================================================
+      // 2. DETERMINISTIC MATH, EASING & COLOR UTILITIES (PURE SEEDED HASH)
+      // =========================================================================
+
+      function clamp(v, min, max) {
+        return v < min ? min : v > max ? max : v;
+      }
+
+      function lerp(a, b, t) {
+        return a + (b - a) * t;
+      }
+
+      function seg(t, start, end) {
+        if (end <= start) return t >= end ? 1 : 0;
+        return clamp((t - start) / (end - start), 0, 1);
+      }
+
+      function easeOutCubic(x) {
+        const u = clamp(x, 0, 1);
+        return 1 - Math.pow(1 - u, 3);
+      }
+
+      function easeOutQuart(x) {
+        const u = clamp(x, 0, 1);
+        return 1 - Math.pow(1 - u, 4);
+      }
+
+      function easeInCubic(x) {
+        const u = clamp(x, 0, 1);
+        return u * u * u;
+      }
+
+      function easeInOutQuart(x) {
+        const u = clamp(x, 0, 1);
+        return u < 0.5 ? 8 * u * u * u * u : 1 - Math.pow(-2 * u + 2, 4) / 2;
+      }
+
+      function easeInOutCubic(x) {
+        const u = clamp(x, 0, 1);
+        return u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+      }
+
+      function springSettle(x) {
+        const u = clamp(x, 0, 1);
+        if (u <= 0) return 0;
+        if (u >= 1) return 1;
+        return 1 - Math.exp(-7.8 * u) * Math.cos(Math.PI * 2.15 * u);
+      }
+
+      // Deterministic 2D hash returning [0, 1)
+      function hash2(x, y, seed) {
+        let h = Math.imul(x ^ 0x9e3779b1, 0x85ebca77) ^ Math.imul(y ^ 0xc2b2ae3d, 0x27d4eb2f) ^ Math.imul(seed + 1, 0x165667b1);
+        h ^= h >>> 15;
+        h = Math.imul(h, 0x2c1b3c6d);
+        h ^= h >>> 12;
+        return ((h >>> 0) % 10000) / 10000;
+      }
+
+      function sampleRamp(ramp, value, alpha) {
+        const u = clamp(value, 0, 1);
+        const scaled = u * (ramp.length - 1);
+        const idx = Math.min(ramp.length - 2, Math.floor(scaled));
+        const frac = scaled - idx;
+        const a = ramp[idx];
+        const b = ramp[idx + 1];
+        const r = Math.round(lerp(a[0], b[0], frac));
+        const g = Math.round(lerp(a[1], b[1], frac));
+        const bl = Math.round(lerp(a[2], b[2], frac));
+        return alpha === undefined ? `rgb(${r},${g},${bl})` : `rgba(${r},${g},${bl},${clamp(alpha, 0, 1).toFixed(3)})`;
+      }
+
+      function hexToRgba(hex, alpha) {
+        const clean = hex.replace('#', '');
+        const num = parseInt(clean, 16);
+        const r = (num >> 16) & 255;
+        const g = (num >> 8) & 255;
+        const b = num & 255;
+        return `rgba(${r},${g},${b},${clamp(alpha, 0, 1).toFixed(3)})`;
+      }
+
+      function getShotAt(t) {
+        for (let i = 0; i < REEL_SHOTS.length; i++) {
+          const s = REEL_SHOTS[i];
+          if (t < s.end || i === REEL_SHOTS.length - 1) return s;
+        }
+        return REEL_SHOTS[0];
+      }
+
+      // =========================================================================
+      // 3. ARCHITECTURAL DRAWING PRIMITIVES (CAD-GRADE TOP-DOWN PLAN)
+      // =========================================================================
+
+      function roundRectPath(ctx, x, y, w, h, r) {
+        const rad = Math.max(0, Math.min(r, w / 2, h / 2));
+        ctx.beginPath();
+        if (rad === 0) {
+          ctx.rect(x, y, w, h);
+          return;
+        }
+        ctx.moveTo(x + rad, y);
+        ctx.lineTo(x + w - rad, y);
+        ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+        ctx.lineTo(x + w, y + h - rad);
+        ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+        ctx.lineTo(x + rad, y + h);
+        ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+        ctx.lineTo(x, y + rad);
+        ctx.quadraticCurveTo(x, y, x + rad, y);
+        ctx.closePath();
+      }
+
+      function drawGrid(ctx, x, y, w, h, step, color, lineWidth = 1) {
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = lineWidth;
+        ctx.beginPath();
+        for (let gx = x; gx <= x + w + 0.5; gx += step) {
+          ctx.moveTo(gx, y);
+          ctx.lineTo(gx, y + h);
+        }
+        for (let gy = y; gy <= y + h + 0.5; gy += step) {
+          ctx.moveTo(x, gy);
+          ctx.lineTo(x + w, gy);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function drawCrosshatch(ctx, x, y, w, h, spacing, color, lineWidth = 1) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x, y, w, h);
+        ctx.clip();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = lineWidth;
+        ctx.beginPath();
+        for (let d = -h; d < w + h; d += spacing) {
+          ctx.moveTo(x + d, y);
+          ctx.lineTo(x + d - h, y + h);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function drawConcreteFloor(ctx, x, y, w, h, theme) {
+        ctx.fillStyle = theme.floorConcrete;
+        ctx.fillRect(x, y, w, h);
+        drawGrid(ctx, x, y, w, h, 36, theme.floorSeam, 0.75);
+        // Deterministic concrete mineral specks
+        ctx.fillStyle = theme.isDark ? 'rgba(175,198,224,0.05)' : 'rgba(30,35,42,0.06)';
+        for (let i = 0; i < 65; i++) {
+          const sx = x + hash2(i, 1, 17) * w;
+          const sy = y + hash2(i, 2, 17) * h;
+          const sr = 0.7 + hash2(i, 3, 17) * 1.1;
+          ctx.fillRect(sx, sy, sr, sr);
+        }
+      }
+
+      function drawOakPlatform(ctx, x, y, w, h, theme, highlight = 0) {
+        ctx.save();
+        // Rubber side bumpers
+        const sideW = w * 0.24;
+        ctx.fillStyle = theme.floorRubber;
+        ctx.fillRect(x, y, w, h);
+        // Central oak plank inlay
+        const oakX = x + sideW;
+        const oakW = w - sideW * 2;
+        ctx.fillStyle = theme.floorOak;
+        ctx.fillRect(oakX, y + 3, oakW, h - 6);
+        const plankCount = 5;
+        const plankW = oakW / plankCount;
+        for (let i = 0; i < plankCount; i++) {
+          if (i % 2 === 1) {
+            ctx.fillStyle = theme.floorOakAlt;
+            ctx.fillRect(oakX + i * plankW, y + 3, plankW, h - 6);
+          }
+          ctx.strokeStyle = theme.floorOakGrain;
+          ctx.lineWidth = 0.7;
+          ctx.beginPath();
+          ctx.moveTo(oakX + i * plankW, y + 3);
+          ctx.lineTo(oakX + i * plankW, y + h - 3);
+          ctx.stroke();
+        }
+        // Subtle border frame
+        ctx.strokeStyle = highlight > 0.05 ? theme.accentPrimary : theme.wallPoche;
+        ctx.lineWidth = highlight > 0.05 ? 2 : 1.25;
+        ctx.strokeRect(x, y, w, h);
+        ctx.restore();
+      }
+
+      function drawPowerRack(ctx, x, y, w, h, theme, barLoaded = true) {
+        ctx.save();
+        const post = Math.max(4, Math.min(w, h) * 0.085);
+        // Upright footprint + safety spotter rails
+        ctx.strokeStyle = theme.metalMid;
+        ctx.lineWidth = 2.2;
+        ctx.strokeRect(x + post * 0.5, y + post * 0.5, w - post, h - post);
+
+        ctx.fillStyle = theme.metalDark;
+        const corners = [
+          [x, y],
+          [x + w - post, y],
+          [x, y + h - post],
+          [x + w - post, y + h - post],
+        ];
+        for (const [cx, cy] of corners) {
+          ctx.fillRect(cx, cy, post, post);
+        }
+
+        // Pull-up crossbar
+        ctx.strokeStyle = theme.metalLight;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(x + post, y + post * 0.5);
+        ctx.lineTo(x + w - post, y + post * 0.5);
+        ctx.stroke();
+
+        // Olympic barbell + color-coded competition bumper plates
+        if (barLoaded) {
+          const by = y + h * 0.38;
+          ctx.strokeStyle = theme.isDark ? '#CBE1F6' : '#85909E';
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.moveTo(x - 10, by);
+          ctx.lineTo(x + w + 10, by);
+          ctx.stroke();
+
+          // Red 25kg + Blue 20kg + Yellow 15kg plates
+          const plateColors = ['#C8423B', '#356BA8', '#D4A12A'];
+          for (let i = 0; i < plateColors.length; i++) {
+            const ph = 18 - i * 2.5;
+            const pw = 3.2;
+            ctx.fillStyle = plateColors[i];
+            ctx.fillRect(x - 4 - i * 4.2, by - ph / 2, pw, ph);
+            ctx.fillRect(x + w + 1 + i * 4.2, by - ph / 2, pw, ph);
+          }
+        }
+        ctx.restore();
+      }
+
+      function drawBenchStation(ctx, x, y, w, h, theme) {
+        ctx.save();
+        // Pad
+        ctx.fillStyle = theme.padDark;
+        roundRectPath(ctx, x + w * 0.12, y + h * 0.34, w * 0.76, h * 0.32, 3);
+        ctx.fill();
+        ctx.strokeStyle = theme.metalLight;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        // Rack uprights + bar
+        ctx.fillStyle = theme.metalDark;
+        ctx.fillRect(x + w * 0.16, y + 3, 5, h - 6);
+        ctx.strokeStyle = theme.metalLight;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(x + w * 0.18, y - 3);
+        ctx.lineTo(x + w * 0.18, y + h + 3);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function drawCableStack(ctx, x, y, w, h, theme, accentColor) {
+        ctx.save();
+        ctx.fillStyle = theme.metalDark;
+        ctx.fillRect(x, y, w * 0.22, h);
+        ctx.fillRect(x + w * 0.78, y, w * 0.22, h);
+        // Connecting top beam
+        ctx.strokeStyle = accentColor || theme.metalMid;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(x + w * 0.11, y + h * 0.5);
+        ctx.lineTo(x + w * 0.89, y + h * 0.5);
+        ctx.stroke();
+        // Pulley circles
+        ctx.fillStyle = accentColor || theme.accentGold;
+        ctx.beginPath();
+        ctx.arc(x + w * 0.25, y + h * 0.5, 3.2, 0, Math.PI * 2);
+        ctx.arc(x + w * 0.75, y + h * 0.5, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function drawDumbbellBay(ctx, x, y, w, h, theme) {
+        ctx.save();
+        ctx.fillStyle = theme.metalDark;
+        ctx.fillRect(x, y, w, h);
+        const pairs = 7;
+        const step = (w - 10) / pairs;
+        for (let i = 0; i < pairs; i++) {
+          const dx = x + 6 + i * step;
+          ctx.fillStyle = theme.metalLight;
+          ctx.fillRect(dx, y + 3, 3.5, h - 6);
+          ctx.fillRect(dx + 5.5, y + 3, 3.5, h - 6);
+        }
+        ctx.restore();
+      }
+
+      function drawErgRower(ctx, x, y, w, h, theme) {
+        ctx.save();
+        // Monorail
+        ctx.strokeStyle = theme.metalLight;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(x + 12, y + h * 0.5);
+        ctx.lineTo(x + w - 4, y + h * 0.5);
+        ctx.stroke();
+        // Flywheel housing
+        ctx.fillStyle = theme.metalDark;
+        ctx.beginPath();
+        ctx.arc(x + 12, y + h * 0.5, h * 0.42, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = theme.accentPrimary;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        // Sliding seat
+        ctx.fillStyle = theme.padDark;
+        ctx.fillRect(x + w * 0.46, y + h * 0.24, 9, h * 0.52);
+        ctx.restore();
+      }
+
+      function drawStairCore(ctx, x, y, w, h, theme, label) {
+        ctx.save();
+        ctx.fillStyle = theme.stairFill;
+        ctx.fillRect(x, y, w, h);
+        ctx.strokeStyle = theme.wallPoche;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x, y, w, h);
+
+        const treads = 8;
+        ctx.strokeStyle = theme.stairLine;
+        ctx.lineWidth = 1;
+        for (let i = 1; i < treads; i++) {
+          const ty = y + (h / treads) * i;
+          ctx.beginPath();
+          ctx.moveTo(x + 3, ty);
+          ctx.lineTo(x + w - 3, ty);
+          ctx.stroke();
+        }
+        // Directional stair arrow
+        ctx.strokeStyle = theme.accentPrimary;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(x + w * 0.5, y + h - 8);
+        ctx.lineTo(x + w * 0.5, y + 8);
+        ctx.lineTo(x + w * 0.5 - 5, y + 14);
+        ctx.moveTo(x + w * 0.5, y + 8);
+        ctx.lineTo(x + w * 0.5 + 5, y + 14);
+        ctx.stroke();
+
+        if (label) {
+          ctx.fillStyle = theme.badgeDarkBg;
+          roundRectPath(ctx, x + 4, y + h - 20, w - 8, 15, 2);
+          ctx.fill();
+          ctx.fillStyle = theme.badgeDarkText;
+          ctx.font = `600 9px ${FONT_MONO}`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(label, x + w * 0.5, y + h - 12.5);
+        }
+        ctx.restore();
+      }
+
+      function drawDoorSwing(ctx, hingeX, hingeY, radius, startAngle, endAngle, theme) {
+        ctx.save();
+        ctx.strokeStyle = theme.doorArc;
+        ctx.lineWidth = 1.1;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.arc(hingeX, hingeY, radius, startAngle, endAngle);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.strokeStyle = theme.wallPoche;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(hingeX, hingeY);
+        ctx.lineTo(hingeX + Math.cos(endAngle) * radius, hingeY + Math.sin(endAngle) * radius);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function drawWallPerimeter(ctx, x, y, w, h, thickness, theme, glassEdges) {
+        ctx.save();
+        ctx.fillStyle = theme.wallPoche;
+        // Top, bottom, left, right walls
+        ctx.fillRect(x, y, w, thickness);
+        ctx.fillRect(x, y + h - thickness, w, thickness);
+        ctx.fillRect(x, y, thickness, h);
+        ctx.fillRect(x + w - thickness, y, thickness, h);
+
+        if (theme.isDark) {
+          ctx.strokeStyle = theme.wallStroke;
+          ctx.lineWidth = 1;
+          ctx.strokeRect(x, y, w, h);
+        }
+
+        // Glazing bays
+        if (glassEdges) {
+          for (const g of glassEdges) {
+            ctx.fillStyle = theme.glassFill;
+            ctx.fillRect(g.x, g.y, g.w, g.h);
+            ctx.strokeStyle = theme.glassFrame;
+            ctx.lineWidth = 1.2;
+            ctx.strokeRect(g.x, g.y, g.w, g.h);
+          }
+        }
+        ctx.restore();
+      }
+
+      function drawSolarBloom(ctx, cx, cy, radius, intensity, t) {
+        const pulse = 1 + 0.06 * Math.sin(t * 2.6 + cx * 0.03);
+        const r = radius * pulse;
+        const grad = ctx.createRadialGradient(cx, cy, r * 0.06, cx, cy, r);
+        grad.addColorStop(0, sampleRamp(SOLAR_RAMP, 0.96, 0.56 * intensity));
+        grad.addColorStop(0.32, sampleRamp(SOLAR_RAMP, 0.72, 0.40 * intensity));
+        grad.addColorStop(0.68, sampleRamp(SOLAR_RAMP, 0.42, 0.16 * intensity));
+        grad.addColorStop(1, sampleRamp(SOLAR_RAMP, 0.15, 0));
+        ctx.save();
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function drawPolylineProgress(ctx, points, progress, opts) {
+        if (points.length < 2 || progress <= 0) return null;
+        // Compute cumulative lengths
+        const segLens = [];
+        let totalLen = 0;
+        for (let i = 1; i < points.length; i++) {
+          const dx = points[i][0] - points[i - 1][0];
+          const dy = points[i][1] - points[i - 1][1];
+          const len = Math.hypot(dx, dy);
+          segLens.push(len);
+          totalLen += len;
+        }
+        const target = totalLen * clamp(progress, 0, 1);
+        let acc = 0;
+        let head = points[0];
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(points[0][0], points[0][1]);
+        for (let i = 0; i < segLens.length; i++) {
+          const l = segLens[i];
+          if (acc + l <= target) {
+            ctx.lineTo(points[i + 1][0], points[i + 1][1]);
+            head = points[i + 1];
+            acc += l;
+          } else {
+            const frac = l > 0 ? (target - acc) / l : 0;
+            const hx = lerp(points[i][0], points[i + 1][0], frac);
+            const hy = lerp(points[i][1], points[i + 1][1], frac);
+            ctx.lineTo(hx, hy);
+            head = [hx, hy];
+            break;
+          }
+        }
+
+        if (opts.glowColor) {
+          ctx.strokeStyle = opts.glowColor;
+          ctx.lineWidth = (opts.width || 3) * 2.8;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.stroke();
+        }
+
+        ctx.strokeStyle = opts.color || '#F47432';
+        ctx.lineWidth = opts.width || 3;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        if (opts.dash) {
+          ctx.setLineDash(opts.dash);
+          ctx.lineDashOffset = opts.dashOffset || 0;
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        if (opts.drawHead && head) {
+          ctx.fillStyle = opts.headRing || '#F47432';
+          ctx.beginPath();
+          ctx.arc(head[0], head[1], 7.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#FFF8E4';
+          ctx.beginPath();
+          ctx.arc(head[0], head[1], 4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+        return head;
+      }
+
+      function drawCalloutCard(ctx, x, y, w, h, theme, opts) {
+        const alpha = opts.alpha === undefined ? 1 : clamp(opts.alpha, 0, 1);
+        if (alpha <= 0.01) return;
+        const scale = opts.scale === undefined ? 1 : opts.scale;
+        const slideY = opts.slideY || 0;
+
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.translate(x + w * 0.5, y + h * 0.5 + slideY);
+        ctx.scale(scale, scale);
+        ctx.translate(-w * 0.5, -h * 0.5);
+
+        // Shadow
+        ctx.fillStyle = theme.cardShadow;
+        roundRectPath(ctx, 2, 5, w, h, theme.radius);
+        ctx.fill();
+
+        // Card fill
+        ctx.fillStyle = opts.bg || theme.cardBg;
+        roundRectPath(ctx, 0, 0, w, h, theme.radius);
+        ctx.fill();
+
+        // Left architectural accent bar
+        if (opts.accentBar) {
+          ctx.fillStyle = opts.accentBar;
+          ctx.fillRect(0, 0, 4, h);
+        }
+
+        // Border
+        ctx.strokeStyle = opts.border || theme.cardBorder;
+        ctx.lineWidth = 1.25;
+        roundRectPath(ctx, 0, 0, w, h, theme.radius);
+        ctx.stroke();
+
+        // Content
+        const padX = opts.accentBar ? 14 : 12;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+
+        if (opts.eyebrow) {
+          ctx.fillStyle = opts.eyebrowColor || theme.accentPrimary;
+          ctx.font = `700 10px ${FONT_MONO}`;
+          ctx.fillText(opts.eyebrow, padX, 10);
+        }
+        if (opts.title) {
+          ctx.fillStyle = opts.titleColor || theme.inkPrimary;
+          ctx.font = `700 ${opts.titleSize || 15}px ${FONT_SANS}`;
+          ctx.fillText(opts.title, padX, opts.eyebrow ? 25 : 12);
+        }
+        if (opts.subtitle) {
+          ctx.fillStyle = opts.subtitleColor || theme.inkSecondary;
+          ctx.font = `500 11.5px ${FONT_MONO}`;
+          ctx.fillText(opts.subtitle, padX, opts.eyebrow ? 46 : 34);
+        }
+        ctx.restore();
+      }
+
+      // =========================================================================
+      // 4. SHOT RENDERERS (6-SHOT STORYBOARD ACROSS 5 SIMULATED GYMS)
+      // =========================================================================
+
+      // --- SHOT 1 (0.00 - 3.80s): Foundry Athletic Club GF Strength Hall + Rack #1 Zoom ---
+      function renderShot1(ctx, vp, t, theme) {
+        const localT = t - 0.0;
+        // Smooth camera zoom 1.0x -> 1.85x (easeInOutQuart 0.55s -> 2.55s) + 1.25s calm hold!
+        const zoomP = easeInOutQuart(seg(localT, 0.55, 2.55));
+        const scale = lerp(1.0, 1.85, zoomP);
+
+        // World plan space (800 x 470 logical plan units)
+        const pw = 800;
+        const ph = 470;
+        const baseFit = Math.min((vp.w - 36) / pw, (vp.h - 36) / ph);
+
+        // Target focal point: Oak Platform Rack #1
+        const rack1 = { x: 118, y: 112, w: 122, h: 126 };
+        const focusX = rack1.x + rack1.w * 0.5;
+        const focusY = rack1.y + rack1.h * 0.52;
+
+        const camX = lerp(pw * 0.5, focusX + 46, zoomP);
+        const camY = lerp(ph * 0.5, focusY + 12, zoomP);
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(vp.x, vp.y, vp.w, vp.h);
+        ctx.clip();
+
+        ctx.translate(vp.x + vp.w * 0.5, vp.y + vp.h * 0.5);
+        ctx.scale(baseFit * scale, baseFit * scale);
+        ctx.translate(-camX, -camY);
+
+        // Floorplan base
+        drawConcreteFloor(ctx, 14, 14, pw - 28, ph - 28, theme);
+
+        // Turf warm-up strip along south-east
+        const turfX = 485;
+        const turfY = 305;
+        const turfW = 285;
+        const turfH = 132;
+        ctx.fillStyle = theme.floorTurf;
+        ctx.fillRect(turfX, turfY, turfW, turfH);
+        for (let i = 0; i < 6; i++) {
+          if (i % 2 === 0) {
+            ctx.fillStyle = theme.floorTurfStripe;
+            ctx.fillRect(turfX + i * (turfW / 6), turfY, turfW / 6, turfH);
+          }
+        }
+        ctx.strokeStyle = theme.isDark ? 'rgba(168,210,192,0.34)' : 'rgba(255,255,255,0.75)';
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(turfX + 8, turfY + 10, turfW - 16, turfH - 20);
+        for (let m = 1; m <= 4; m++) {
+          const lx = turfX + 8 + ((turfW - 16) / 5) * m;
+          ctx.beginPath();
+          ctx.moveTo(lx, turfY + 10);
+          ctx.lineTo(lx, turfY + turfH - 10);
+          ctx.stroke();
+        }
+
+        // Room architectural labels
+        ctx.fillStyle = theme.isDark ? 'rgba(168,194,219,0.22)' : 'rgba(30,35,42,0.17)';
+        ctx.font = `700 22px ${FONT_SANS}`;
+        ctx.textAlign = 'left';
+        ctx.fillText('GF · STRENGTH HALL', 46, 56);
+        ctx.font = `600 11px ${FONT_MONO}`;
+        ctx.fillText('OAK LIFTING BAY  |  16.0m × 9.4m', 46, 76);
+        ctx.fillText('WARMUP TURF · 10m', turfX + 12, turfY + 26);
+
+        // 4 Oak Platforms & Power Racks
+        const platforms = [
+          { x: 118, y: 112, w: 122, h: 126, label: 'RACK #1', heat: 1.0 },
+          { x: 266, y: 112, w: 122, h: 126, label: 'RACK #2', heat: 0.72 },
+          { x: 118, y: 274, w: 122, h: 126, label: 'RACK #3', heat: 0.52 },
+          { x: 266, y: 274, w: 122, h: 126, label: 'RACK #4', heat: 0.35 },
+        ];
+
+        for (let i = 0; i < platforms.length; i++) {
+          const p = platforms[i];
+          drawOakPlatform(ctx, p.x, p.y, p.w, p.h, theme, i === 0 ? zoomP : 0);
+        }
+
+        // Solar Distance Thermal Blooms — ALIVE IN FRAME 0!
+        drawSolarBloom(ctx, rack1.x + 61, rack1.y + 62, 92, 0.96, localT);
+        drawSolarBloom(ctx, 327, 174, 72, 0.64, localT + 0.9);
+        drawSolarBloom(ctx, 179, 336, 62, 0.44, localT + 1.8);
+        drawSolarBloom(ctx, 520, 146, 68, 0.56, localT + 2.4);
+
+        // Power racks over thermal blooms
+        for (let i = 0; i < platforms.length; i++) {
+          const p = platforms[i];
+          drawPowerRack(ctx, p.x + 28, p.y + 18, p.w - 56, p.h - 46, theme, true);
+          ctx.fillStyle = i === 0 ? theme.accentPrimary : theme.inkMuted;
+          ctx.font = `700 9.5px ${FONT_MONO}`;
+          ctx.textAlign = 'center';
+          ctx.fillText(p.label, p.x + p.w * 0.5, p.y + p.h - 8);
+        }
+
+        // Bench press row + Cable crossover + Dumbbell bay
+        drawBenchStation(ctx, 434, 114, 78, 50, theme);
+        drawBenchStation(ctx, 434, 186, 78, 50, theme);
+        drawCableStack(ctx, 548, 112, 126, 64, theme, theme.accentSecondary);
+        drawDumbbellBay(ctx, 548, 212, 146, 26, theme);
+
+        // Stair Core (vertical connector to B1 / L1)
+        drawStairCore(ctx, 704, 52, 68, 140, theme, 'B1 / L1');
+
+        // Architectural perimeter walls + curtain wall glazing + entrance door swing
+        drawWallPerimeter(ctx, 14, 14, pw - 28, ph - 28, 11, theme, [
+          { x: 120, y: 14, w: 240, h: 11 },
+          { x: 420, y: 14, w: 220, h: 11 },
+        ]);
+        // Clear entrance opening & swing arc
+        ctx.fillStyle = theme.floorConcrete;
+        ctx.fillRect(36, ph - 25, 42, 13);
+        drawDoorSwing(ctx, 38, ph - 25, 38, -Math.PI * 0.5, 0, theme);
+
+        // Animated dotted workout route (progresses live from Frame 0!)
+        const routePts = [
+          [56, ph - 28],
+          [56, 365],
+          [178, 365],
+          [178, 182],
+          [472, 140],
+          [612, 144],
+          [612, 224],
+          [738, 122],
+        ];
+        // Pre-live at t=0 (0.28 already drawn so Frame 1 is immediately kinetic!)
+        const routeProg = lerp(0.28, 0.94, easeOutCubic(seg(localT, 0.0, 2.4)));
+        drawPolylineProgress(ctx, routePts, routeProg, {
+          color: theme.routeCore,
+          glowColor: hexToRgba(theme.routeGlow, 0.42),
+          width: 3.2,
+          dash: [6, 6],
+          dashOffset: -localT * 28,
+          drawHead: true,
+          headRing: theme.routeGlow,
+        });
+
+        // Target reticle around Oak Platform Rack #1 as camera locks in
+        const lockP = easeOutQuart(seg(localT, 1.35, 2.35));
+        if (lockP > 0.01) {
+          ctx.save();
+          ctx.strokeStyle = theme.accentPrimary;
+          ctx.lineWidth = 2;
+          ctx.globalAlpha = lockP;
+          const pad = lerp(18, 6, lockP);
+          const rx = rack1.x - pad;
+          const ry = rack1.y - pad;
+          const rw = rack1.w + pad * 2;
+          const rh = rack1.h + pad * 2;
+          const tick = 14;
+          ctx.beginPath();
+          // 4 architectural corner brackets
+          ctx.moveTo(rx, ry + tick); ctx.lineTo(rx, ry); ctx.lineTo(rx + tick, ry);
+          ctx.moveTo(rx + rw - tick, ry); ctx.lineTo(rx + rw, ry); ctx.lineTo(rx + rw, ry + tick);
+          ctx.moveTo(rx, ry + rh - tick); ctx.lineTo(rx, ry + rh); ctx.lineTo(rx + tick, ry + rh);
+          ctx.moveTo(rx + rw - tick, ry + rh); ctx.lineTo(rx + rw, ry + rh); ctx.lineTo(rx + rw, ry + rh - tick);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        ctx.restore();
+
+        // Screen-space staggered callouts (40-80ms stagger, spring settle!)
+        const c1 = easeOutCubic(seg(localT, 0.08, 0.55));
+        const c2 = springSettle(seg(localT, 1.55, 2.15));
+        const c3 = easeOutCubic(seg(localT, 1.63, 2.15));
+
+        drawCalloutCard(ctx, vp.x + 22, vp.y + 20, 304, 62, theme, {
+          alpha: c1,
+          slideY: (1 - c1) * 10,
+          eyebrow: 'GYM 01 · FOUNDRY ATHLETIC CLUB · LONDON',
+          title: 'GF Strength Hall · Live Session',
+          subtitle: '3F Architectural Plan · Solar Distance Heat',
+          accentBar: theme.accentPrimary,
+        });
+
+        // Focal Rack #1 callout lands after zoom
+        const cardW = 314;
+        drawCalloutCard(ctx, vp.x + vp.w - cardW - 22, vp.y + vp.h - 94, cardW, 74, theme, {
+          alpha: clamp(seg(localT, 1.52, 1.82), 0, 1),
+          scale: lerp(0.92, 1.0, c2),
+          eyebrow: 'OAK PLATFORM RACK #1 · STATION TELEMETRY',
+          title: '142.5 kg Squat · OHP Plateau 4w',
+          subtitle: '18 sets / 30d · +7.5 kg e1RM vs prev block',
+          accentBar: theme.accentGold,
+        });
+
+        // Micro live pill
+        if (c3 > 0.01) {
+          ctx.save();
+          ctx.globalAlpha = c3;
+          const px = vp.x + vp.w - 196;
+          const py = vp.y + 20;
+          ctx.fillStyle = theme.badgeDarkBg;
+          roundRectPath(ctx, px, py, 174, 26, theme.radius);
+          ctx.fill();
+          ctx.strokeStyle = theme.accentPrimary;
+          ctx.lineWidth = 1;
+          ctx.stroke();
+          ctx.fillStyle = theme.accentGold;
+          ctx.font = `700 10.5px ${FONT_MONO}`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(`ZOOM ${scale.toFixed(2)}× · 60 FPS`, px + 87, py + 13.5);
+          ctx.restore();
+        }
+      }
+
+      // --- SHOT 2 (3.80 - 8.20s): Multi-Floor Cut (B1 Pool & Sauna -> L1 Mezzanine) + Elevation Profile ---
+      function renderB1PoolPlan(ctx, pw, ph, t, theme) {
+        // Pool deck tile base
+        ctx.fillStyle = theme.floorPoolDeck;
+        ctx.fillRect(14, 14, pw - 28, ph - 28);
+        drawGrid(ctx, 14, 14, pw - 28, ph - 28, 24, theme.floorTileGrout, 0.7);
+
+        // Changing rooms (west wing)
+        ctx.fillStyle = theme.floorWetTile;
+        ctx.fillRect(25, 25, 168, ph - 50);
+        drawGrid(ctx, 25, 25, 168, ph - 50, 18, theme.floorTileGrout, 0.6);
+        // Locker banks & benches
+        ctx.fillStyle = theme.metalMid;
+        ctx.fillRect(36, 44, 18, 150);
+        ctx.fillRect(36, 236, 18, 170);
+        ctx.fillStyle = theme.floorOak;
+        ctx.fillRect(74, 70, 14, 100);
+        ctx.fillRect(74, 262, 14, 118);
+        // Partition wall + door swing
+        ctx.fillStyle = theme.wallPoche;
+        ctx.fillRect(190, 25, 9, 175);
+        ctx.fillRect(190, 246, 9, ph - 271);
+        drawDoorSwing(ctx, 194, 200, 38, 0, Math.PI * 0.5, theme);
+
+        ctx.fillStyle = theme.inkMuted;
+        ctx.font = `700 10px ${FONT_MONO}`;
+        ctx.textAlign = 'left';
+        ctx.fillText('CHANGING &', 102, 58);
+        ctx.fillText('LOCKERS', 102, 72);
+
+        // 4-Lane 25m Lap Pool (center-north)
+        const px = 224;
+        const py = 54;
+        const poolW = 446;
+        const poolH = 224;
+
+        // Stone coping border
+        ctx.fillStyle = theme.isDark ? '#27384A' : '#E6E1D6';
+        ctx.fillRect(px - 10, py - 10, poolW + 20, poolH + 20);
+        ctx.strokeStyle = theme.wallPoche;
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(px - 10, py - 10, poolW + 20, poolH + 20);
+
+        // Deep turquoise Ocean Depth gradient
+        const poolGrad = ctx.createLinearGradient(px, py, px + poolW, py + poolH);
+        poolGrad.addColorStop(0, sampleRamp(OCEAN_RAMP, 0.35, 1));
+        poolGrad.addColorStop(0.55, sampleRamp(OCEAN_RAMP, 0.68, 1));
+        poolGrad.addColorStop(1, sampleRamp(OCEAN_RAMP, 0.94, 1));
+        ctx.fillStyle = poolGrad;
+        ctx.fillRect(px, py, poolW, poolH);
+
+        // Deterministic animated water caustics (pure function of x, y, t)
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(px, py, poolW, poolH);
+        ctx.clip();
+        ctx.strokeStyle = 'rgba(217, 247, 242, 0.25)';
+        ctx.lineWidth = 1.3;
+        for (let row = 0; row < 12; row++) {
+          ctx.beginPath();
+          const baseY = py + 10 + row * 19;
+          for (let sx = 0; sx <= poolW; sx += 14) {
+            const wave = Math.sin(sx * 0.042 + t * 2.1 + row * 0.9) * 4.5 + Math.cos(sx * 0.024 - t * 1.4 + row) * 2.5;
+            if (sx === 0) ctx.moveTo(px + sx, baseY + wave);
+            else ctx.lineTo(px + sx, baseY + wave);
+          }
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // 4 Lanes: tiled center T-lines + floating red/white lane ropes + starting blocks
+        const laneH = poolH / 4;
+        for (let lane = 0; lane < 4; lane++) {
+          const midY = py + laneH * (lane + 0.5);
+          // Bottom T-line
+          ctx.strokeStyle = 'rgba(10, 56, 78, 0.48)';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(px + 22, midY);
+          ctx.lineTo(px + poolW - 22, midY);
+          ctx.moveTo(px + 22, midY - 10);
+          ctx.lineTo(px + 22, midY + 10);
+          ctx.moveTo(px + poolW - 22, midY - 10);
+          ctx.lineTo(px + poolW - 22, midY + 10);
+          ctx.stroke();
+
+          // Starting block
+          ctx.fillStyle = '#EFECE6';
+          ctx.fillRect(px - 8, midY - 7, 10, 14);
+          ctx.strokeStyle = theme.wallPoche;
+          ctx.lineWidth = 1;
+          ctx.strokeRect(px - 8, midY - 7, 10, 14);
+
+          // Lane rope dividers
+          if (lane > 0) {
+            const ry = py + laneH * lane;
+            const segCount = 26;
+            const segW = poolW / segCount;
+            for (let s = 0; s < segCount; s++) {
+              const bob = Math.sin(t * 3.0 + s * 0.65 + lane) * 1.1;
+              ctx.fillStyle = (s < 3 || s >= segCount - 3) ? '#E55A4A' : (s % 2 === 0 ? '#F2F7F8' : '#2BB8C6');
+              ctx.fillRect(px + s * segW + 1, ry - 2.2 + bob, segW - 2, 4.4);
+            }
+          }
+        }
+
+        // Swimmer ripple indicator in Lane 2
+        const swimX = px + 40 + ((t * 48) % (poolW - 80));
+        const swimY = py + laneH * 1.5;
+        ctx.strokeStyle = 'rgba(255,255,255,0.68)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(swimX, swimY, 6 + (t * 8) % 6, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#FFF8E4';
+        ctx.beginPath();
+        ctx.arc(swimX, swimY, 4, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Cedar Sauna (south-east of pool)
+        const sx = 224;
+        const sy = 314;
+        const sw = 186;
+        const sh = 122;
+        ctx.fillStyle = theme.saunaWood;
+        ctx.fillRect(sx, sy, sw, sh);
+        ctx.strokeStyle = theme.saunaSlat;
+        ctx.lineWidth = 1.4;
+        for (let slat = 8; slat < sh; slat += 9) {
+          ctx.beginPath();
+          ctx.moveTo(sx + 4, sy + slat);
+          ctx.lineTo(sx + sw - 4, sy + slat);
+          ctx.stroke();
+        }
+        // Sauna stove glow
+        drawSolarBloom(ctx, sx + 30, sy + 32, 44, 0.85, t);
+        ctx.fillStyle = '#252A32';
+        ctx.fillRect(sx + 20, sy + 22, 20, 20);
+        ctx.strokeStyle = theme.wallPoche;
+        ctx.lineWidth = 3;
+        ctx.strokeRect(sx, sy, sw, sh);
+        ctx.fillStyle = '#FFF8E4';
+        ctx.font = `700 10px ${FONT_MONO}`;
+        ctx.textAlign = 'left';
+        ctx.fillText('CEDAR SAUNA · 90°C', sx + 50, sy + 30);
+
+        // Cold Plunge & Steam Room
+        ctx.fillStyle = sampleRamp(OCEAN_RAMP, 0.85, 0.9);
+        roundRectPath(ctx, 434, 322, 92, 108, 8);
+        ctx.fill();
+        ctx.strokeStyle = theme.wallPoche;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.fillStyle = '#EAF9FA';
+        ctx.font = `700 9.5px ${FONT_MONO}`;
+        ctx.textAlign = 'center';
+        ctx.fillText('COLD PLUNGE', 480, 372);
+        ctx.fillText('6°C', 480, 386);
+
+        // Stair core
+        drawStairCore(ctx, 704, 52, 68, 140, theme, '↑ GF');
+
+        drawWallPerimeter(ctx, 14, 14, pw - 28, ph - 28, 11, theme);
+      }
+
+      function renderL1MezzaninePlan(ctx, pw, ph, t, theme) {
+        drawConcreteFloor(ctx, 14, 14, pw - 28, ph - 28, theme);
+
+        // Open Atrium Void overlooking GF (Architectural crosshatch + glass rail!)
+        const vx = 44;
+        const vy = 56;
+        const vw = 374;
+        const vh = 294;
+        ctx.fillStyle = theme.voidBg;
+        ctx.fillRect(vx, vy, vw, vh);
+        drawCrosshatch(ctx, vx, vy, vw, vh, 16, theme.voidHatch, 1.1);
+        ctx.strokeStyle = theme.glassFrame;
+        ctx.lineWidth = 2.6;
+        ctx.strokeRect(vx, vy, vw, vh);
+
+        // Architectural X void marker + label
+        ctx.strokeStyle = theme.voidHatch;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(vx, vy); ctx.lineTo(vx + vw, vy + vh);
+        ctx.moveTo(vx + vw, vy); ctx.lineTo(vx, vy + vh);
+        ctx.stroke();
+
+        ctx.fillStyle = theme.cardBg;
+        roundRectPath(ctx, vx + vw * 0.5 - 108, vy + vh * 0.5 - 20, 216, 40, 2);
+        ctx.fill();
+        ctx.strokeStyle = theme.wallPoche;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.fillStyle = theme.inkPrimary;
+        ctx.font = `700 11px ${FONT_MONO}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('OPEN ATRIUM VOID', vx + vw * 0.5, vy + vh * 0.5 - 6);
+        ctx.fillStyle = theme.inkMuted;
+        ctx.font = `500 9.5px ${FONT_MONO}`;
+        ctx.fillText('OVERLOOKING GF STRENGTH HALL', vx + vw * 0.5, vy + vh * 0.5 + 9);
+
+        // Erg Row (6 Concept2 Rowers on east mezzanine)
+        ctx.fillStyle = theme.inkMuted;
+        ctx.font = `700 10.5px ${FONT_MONO}`;
+        ctx.textAlign = 'left';
+        ctx.fillText('ERGOMETER ROW · 6× CONCEPT2', 452, 62);
+        for (let r = 0; r < 6; r++) {
+          const ey = 80 + r * 44;
+          drawErgRower(ctx, 452, ey, 118, 28, theme);
+        }
+
+        // Solar heat on Erg #2 and #3
+        drawSolarBloom(ctx, 512, 140, 66, 0.78, t);
+        drawSolarBloom(ctx, 512, 184, 52, 0.55, t + 1.2);
+
+        // Stretching & Mobility Mat Bay (south balcony)
+        ctx.fillStyle = theme.isDark ? '#1B2838' : '#6A7A86';
+        ctx.fillRect(46, 376, 524, 56);
+        for (let m = 0; m < 6; m++) {
+          ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(56 + m * 84, 384, 72, 40);
+        }
+        ctx.fillStyle = '#EAF1F6';
+        ctx.font = `700 9.5px ${FONT_MONO}`;
+        ctx.fillText('MOBILITY & CORE BALCONY', 62, 408);
+
+        // Stair Core
+        drawStairCore(ctx, 704, 52, 68, 140, theme, '↓ GF');
+
+        // Animated L1 workout path from Stairs -> Erg #2
+        const l1Route = [
+          [738, 122],
+          [636, 122],
+          [636, 140],
+          [512, 140],
+        ];
+        drawPolylineProgress(ctx, l1Route, easeOutCubic(seg(t, 6.45, 7.35)), {
+          color: theme.routeCore,
+          glowColor: hexToRgba(theme.routeGlow, 0.45),
+          width: 3,
+          dash: [5, 5],
+          dashOffset: -t * 24,
+          drawHead: true,
+          headRing: theme.routeGlow,
+        });
+
+        drawWallPerimeter(ctx, 14, 14, pw - 28, ph - 28, 11, theme, [
+          { x: 430, y: 14, w: 220, h: 11 },
+        ]);
+      }
+
+      function renderShot2(ctx, vp, t, theme) {
+        const localT = t - 3.8; // 0 .. 4.4s
+        const pw = 800;
+        const ph = 470;
+        const baseFit = Math.min((vp.w - 36) / pw, (vp.h - 36) / ph);
+
+        const isL1 = t >= 6.2;
+        const wipe1 = easeInOutQuart(seg(t, 3.8, 4.25));
+        const wipe2 = easeInOutQuart(seg(t, 6.2, 6.62));
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(vp.x, vp.y, vp.w, vp.h);
+        ctx.clip();
+
+        if (!isL1) {
+          // B1 Pool & Wellness with zoom 1.0x -> 1.48x (4.35 -> 5.55s) + 0.65s hold
+          const z = easeInOutQuart(seg(t, 4.35, 5.55));
+          const scale = lerp(1.0, 1.48, z);
+          const camX = lerp(pw * 0.5, 428, z);
+          const camY = lerp(ph * 0.5, 224, z);
+
+          ctx.save();
+          ctx.translate(vp.x + vp.w * 0.5, vp.y + vp.h * 0.5);
+          ctx.scale(baseFit * scale, baseFit * scale);
+          ctx.translate(-camX, -camY);
+          renderB1PoolPlan(ctx, pw, ph, t, theme);
+          ctx.restore();
+
+          // Architectural floor-wipe curtain entering from GF -> B1
+          if (wipe1 < 0.999) {
+            const cutY = vp.y + vp.h * wipe1;
+            ctx.fillStyle = theme.deskBg;
+            ctx.fillRect(vp.x, cutY, vp.w, vp.y + vp.h - cutY);
+            ctx.fillStyle = theme.accentSecondary;
+            ctx.fillRect(vp.x, cutY - 2, vp.w, 4);
+          }
+        } else {
+          // L1 Cardio Mezzanine with zoom 1.0x -> 1.24x (6.65 -> 7.45s) + 0.75s hold
+          const z = easeInOutQuart(seg(t, 6.65, 7.45));
+          const scale = lerp(1.0, 1.24, z);
+          const camX = lerp(pw * 0.5, 446, z);
+          const camY = lerp(ph * 0.5, 206, z);
+
+          // Underlying B1 during architectural horizontal wipe
+          if (wipe2 < 0.999) {
+            ctx.save();
+            ctx.translate(vp.x + vp.w * 0.5, vp.y + vp.h * 0.5);
+            ctx.scale(baseFit * 1.48, baseFit * 1.48);
+            ctx.translate(-428, -224);
+            renderB1PoolPlan(ctx, pw, ph, t, theme);
+            ctx.restore();
+          }
+
+          ctx.save();
+          const cutX = vp.x + vp.w * wipe2;
+          ctx.beginPath();
+          ctx.rect(vp.x, vp.y, cutX - vp.x, vp.h);
+          ctx.clip();
+          ctx.translate(vp.x + vp.w * 0.5, vp.y + vp.h * 0.5);
+          ctx.scale(baseFit * scale, baseFit * scale);
+          ctx.translate(-camX, -camY);
+          renderL1MezzaninePlan(ctx, pw, ph, t, theme);
+          ctx.restore();
+
+          if (wipe2 < 0.999) {
+            ctx.fillStyle = theme.accentPrimary;
+            ctx.fillRect(cutX - 2, vp.y, 4, vp.h);
+          }
+        }
+
+        ctx.restore();
+
+        // Top-left floor badge
+        const floorFade = easeOutCubic(seg(localT, 0.12, 0.55));
+        drawCalloutCard(ctx, vp.x + 22, vp.y + 20, 310, 60, theme, {
+          alpha: floorFade,
+          slideY: (1 - floorFade) * 8,
+          eyebrow: isL1 ? 'FLOOR L1 · +4.2m ELEVATION' : 'FLOOR B1 · -3.5m SUB-LEVEL',
+          title: isL1 ? 'Cardio Mezzanine & Atrium Void' : '25m Lap Pool & Cedar Sauna',
+          subtitle: isL1 ? '6× Concept2 Ergs · Glass Balustrade' : '4 Turquoise Lanes · 90°C Sauna · Cold Plunge',
+          accentBar: isL1 ? theme.accentPrimary : theme.accentSecondary,
+        });
+
+        // Persistent Strava-style Multi-Floor Elevation Profile HUD (bottom-left)
+        const elevIn = easeOutQuart(seg(t, 4.0, 4.55));
+        const elevProg = easeInOutCubic(seg(t, 4.1, 7.6));
+        const walkedMeters = Math.round(lerp(42, 141, elevProg));
+        const floorsClimbed = elevProg > 0.58 ? 2 : 1;
+
+        const ew = Math.min(392, vp.w - 44);
+        const eh = 114;
+        const ex = vp.x + 22;
+        const ey = vp.y + vp.h - eh - 20;
+
+        ctx.save();
+        ctx.globalAlpha = elevIn;
+        ctx.translate(0, (1 - elevIn) * 14);
+        ctx.fillStyle = theme.cardBg;
+        roundRectPath(ctx, ex, ey, ew, eh, theme.radius);
+        ctx.fill();
+        ctx.strokeStyle = theme.cardBorder;
+        ctx.lineWidth = 1.25;
+        ctx.stroke();
+
+        ctx.fillStyle = theme.accentPrimary;
+        ctx.font = `700 9.5px ${FONT_MONO}`;
+        ctx.textAlign = 'left';
+        ctx.fillText('MULTI-FLOOR ELEVATION PROFILE', ex + 14, ey + 18);
+
+        ctx.fillStyle = theme.inkPrimary;
+        ctx.font = `700 13px ${FONT_MONO}`;
+        ctx.textAlign = 'right';
+        ctx.fillText(`${walkedMeters}m walked · ${floorsClimbed}F climbed`, ex + ew - 14, ey + 18);
+
+        // Chart plot box
+        const cx = ex + 44;
+        const cy = ey + 32;
+        const cw = ew - 58;
+        const ch = 66;
+        const levels = [
+          { lbl: 'L1', y: cy + 8 },
+          { lbl: 'GF', y: cy + ch * 0.5 },
+          { lbl: 'B1', y: cy + ch - 8 },
+        ];
+        ctx.font = `600 9px ${FONT_MONO}`;
+        ctx.textAlign = 'right';
+        for (const lv of levels) {
+          ctx.fillStyle = theme.inkMuted;
+          ctx.fillText(lv.lbl, cx - 8, lv.y + 3);
+          ctx.strokeStyle = theme.sheetSubBorder;
+          ctx.lineWidth = 0.8;
+          ctx.setLineDash([2, 3]);
+          ctx.beginPath();
+          ctx.moveTo(cx, lv.y);
+          ctx.lineTo(cx + cw, lv.y);
+          ctx.stroke();
+        }
+        ctx.setLineDash([]);
+
+        // Stepped Strava elevation polyline: GF -> B1 (Pool) -> GF -> L1 (Ergs)
+        const profPts = [
+          [cx, levels[1].y],
+          [cx + cw * 0.22, levels[1].y],
+          [cx + cw * 0.30, levels[2].y],
+          [cx + cw * 0.56, levels[2].y],
+          [cx + cw * 0.64, levels[1].y],
+          [cx + cw * 0.72, levels[0].y],
+          [cx + cw, levels[0].y],
+        ];
+        // Area fill under animated portion
+        const head = drawPolylineProgress(ctx, profPts, elevProg, {
+          color: isL1 ? theme.accentPrimary : theme.accentSecondary,
+          glowColor: hexToRgba(isL1 ? theme.accentPrimary : theme.accentSecondary, 0.28),
+          width: 2.6,
+          drawHead: true,
+          headRing: isL1 ? theme.accentPrimary : theme.accentSecondary,
+        });
+        if (head) {
+          ctx.fillStyle = theme.inkMuted;
+          ctx.font = `600 8.5px ${FONT_MONO}`;
+          ctx.textAlign = 'center';
+          ctx.fillText('0m', cx, cy + ch + 11);
+          ctx.fillText('70m', cx + cw * 0.5, cy + ch + 11);
+          ctx.fillText('141m', cx + cw - 4, cy + ch + 11);
+        }
+        ctx.restore();
+      }
+
+      // --- SHOT 3 (8.20 - 13.40s): Cross-Gym Routine Porting (London -> Tokyo -> WFH Studio) ---
+      function renderShot3(ctx, vp, t, theme) {
+        const localT = t - 8.2; // 0 .. 5.2s
+        const arcPhase = localT < 1.35;
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(vp.x, vp.y, vp.w, vp.h);
+        ctx.clip();
+
+        if (arcPhase) {
+          // Geographic Great-Circle Atlas Cut (8.20 -> 9.55s)
+          const p = easeInOutQuart(seg(localT, 0.0, 1.25));
+          ctx.fillStyle = theme.isDark ? '#0B111A' : '#ECE8DE';
+          ctx.fillRect(vp.x, vp.y, vp.w, vp.h);
+          drawGrid(ctx, vp.x, vp.y, vp.w, vp.h, 48, theme.isDark ? 'rgba(56,189,248,0.08)' : 'rgba(37,42,50,0.08)', 1);
+
+          // Stylized minimalist latitude/longitude arcs & continent silhouettes
+          const lon = { x: vp.x + vp.w * 0.26, y: vp.y + vp.h * 0.44, name: 'LONDON', sub: 'Foundry Athletic · 3F' };
+          const tyo = { x: vp.x + vp.w * 0.77, y: vp.y + vp.h * 0.50, name: 'TOKYO', sub: 'Koto Swim & Barbell · 2F' };
+          const wfh = { x: vp.x + vp.w * 0.34, y: vp.y + vp.h * 0.68, name: 'LONDON WFH', sub: 'Kettlebell Studio · 1F' };
+
+          // Subtle coordinate ellipses
+          ctx.strokeStyle = theme.isDark ? 'rgba(56,189,248,0.16)' : 'rgba(37,42,50,0.12)';
+          ctx.lineWidth = 1;
+          for (let i = 1; i <= 3; i++) {
+            ctx.beginPath();
+            ctx.ellipse(vp.x + vp.w * 0.5, vp.y + vp.h * 0.52, vp.w * 0.16 * i, vp.h * 0.14 * i, 0, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+
+          // Great-circle arc London -> Tokyo -> WFH
+          const arc1Pts = [];
+          for (let i = 0; i <= 32; i++) {
+            const u = i / 32;
+            const ax = lerp(lon.x, tyo.x, u);
+            const ay = lerp(lon.y, tyo.y, u) - Math.sin(u * Math.PI) * (vp.h * 0.26);
+            arc1Pts.push([ax, ay]);
+          }
+          const arc2Pts = [];
+          for (let i = 0; i <= 24; i++) {
+            const u = i / 24;
+            const ax = lerp(tyo.x, wfh.x, u);
+            const ay = lerp(tyo.y, wfh.y, u) + Math.sin(u * Math.PI) * (vp.h * 0.16);
+            arc2Pts.push([ax, ay]);
+          }
+
+          drawPolylineProgress(ctx, arc1Pts, seg(p, 0.0, 0.58), {
+            color: theme.accentPrimary,
+            glowColor: hexToRgba(theme.accentPrimary, 0.3),
+            width: 3,
+            dash: [7, 5],
+            drawHead: p < 0.6,
+            headRing: theme.accentPrimary,
+          });
+          drawPolylineProgress(ctx, arc2Pts, seg(p, 0.52, 1.0), {
+            color: theme.accentSecondary,
+            glowColor: hexToRgba(theme.accentSecondary, 0.3),
+            width: 2.8,
+            dash: [5, 4],
+            drawHead: p >= 0.52,
+            headRing: theme.accentSecondary,
+          });
+
+          // City pins
+          const pins = [
+            { ...lon, active: true, col: theme.accentPrimary },
+            { ...tyo, active: p > 0.48, col: theme.accentGold },
+            { ...wfh, active: p > 0.82, col: theme.accentSecondary },
+          ];
+          for (const pin of pins) {
+            ctx.fillStyle = pin.active ? pin.col : theme.inkMuted;
+            ctx.beginPath();
+            ctx.arc(pin.x, pin.y, pin.active ? 7 : 4.5, 0, Math.PI * 2);
+            ctx.fill();
+            if (pin.active) {
+              ctx.strokeStyle = hexToRgba(pin.col, 0.45);
+              ctx.lineWidth = 2;
+              ctx.beginPath();
+              ctx.arc(pin.x, pin.y, 14, 0, Math.PI * 2);
+              ctx.stroke();
+            }
+            ctx.fillStyle = theme.inkPrimary;
+            ctx.font = `700 11.5px ${FONT_MONO}`;
+            ctx.textAlign = 'center';
+            ctx.fillText(pin.name, pin.x, pin.y - 20);
+            ctx.fillStyle = theme.inkSecondary;
+            ctx.font = `500 10px ${FONT_SANS}`;
+            ctx.fillText(pin.sub, pin.x, pin.y + 24);
+          }
+
+          drawCalloutCard(ctx, vp.x + 22, vp.y + 20, 344, 58, theme, {
+            alpha: easeOutCubic(seg(localT, 0.05, 0.35)),
+            eyebrow: 'CROSS-GYM ROUTINE PORTING',
+            title: 'London → Tokyo → WFH Studio',
+            subtitle: 'Same Hevy routine adapted to any building geometry',
+            accentBar: theme.accentPrimary,
+          });
+        } else {
+          // Porting Stage (9.55 -> 13.40s): Koto Swim (Tokyo 2F) + WFH Studio (London 1F)
+          const subT = localT - 1.35; // 0 .. 3.85s
+          const enterP = easeOutQuart(seg(subT, 0.0, 0.45));
+          const swapP = easeInOutQuart(seg(subT, 1.05, 1.95));
+          const compressP = easeInOutQuart(seg(subT, 1.95, 2.75));
+          const stampP = springSettle(seg(subT, 2.75, 3.25));
+
+          const pw = 800;
+          const ph = 470;
+          const baseFit = Math.min((vp.w - 36) / pw, (vp.h - 36) / ph);
+
+          ctx.save();
+          ctx.translate(vp.x + vp.w * 0.5, vp.y + vp.h * 0.5);
+          ctx.scale(baseFit * lerp(0.95, 1.02, enterP), baseFit * lerp(0.95, 1.02, enterP));
+          ctx.translate(-pw * 0.5, -ph * 0.5);
+
+          // Left half: Gym 2 — Koto Swim & Barbell (Tokyo, 2F)
+          drawConcreteFloor(ctx, 18, 56, 368, 376, theme);
+          ctx.fillStyle = sampleRamp(OCEAN_RAMP, 0.58, 0.86);
+          ctx.fillRect(34, 76, 336, 86);
+          ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.moveTo(34, 119); ctx.lineTo(370, 119);
+          ctx.stroke();
+
+          drawOakPlatform(ctx, 44, 188, 108, 108, theme, 0);
+          drawPowerRack(ctx, 68, 202, 60, 74, theme, true);
+          drawBenchStation(ctx, 174, 196, 82, 46, theme);
+          drawCableStack(ctx, 174, 266, 98, 48, theme);
+          drawStairCore(ctx, 300, 190, 62, 112, theme, '2F');
+
+          // Tangled pre-compression 3-climb path (136m) fades out as optimized path compresses
+          const tangledPts = [
+            [98, 240], [330, 246], [215, 218], [330, 246], [222, 290], [98, 360], [330, 246],
+          ];
+          const optimizedPts = [
+            [98, 240], [215, 218], [222, 290],
+          ];
+
+          drawPolylineProgress(ctx, tangledPts, 1.0, {
+            color: hexToRgba(theme.accentCoral, lerp(0.85, 0.14, compressP)),
+            width: 2.5,
+            dash: [5, 5],
+            dashOffset: -subT * 18,
+          });
+          if (compressP > 0.02) {
+            drawPolylineProgress(ctx, optimizedPts, compressP, {
+              color: theme.accentGreen,
+              glowColor: hexToRgba(theme.accentGreen, 0.34),
+              width: 3.6,
+              drawHead: true,
+              headRing: theme.accentGreen,
+            });
+          }
+
+          drawWallPerimeter(ctx, 18, 56, 368, 376, 9, theme);
+          ctx.fillStyle = theme.inkPrimary;
+          ctx.font = `700 11px ${FONT_MONO}`;
+          ctx.textAlign = 'left';
+          ctx.fillText('GYM 02 · KOTO SWIM & BARBELL (TOKYO, 2F)', 24, 44);
+
+          // Right half: Gym 3 — WFH Kettlebell Studio (London, 1F)
+          drawConcreteFloor(ctx, 414, 56, 368, 376, theme);
+          ctx.fillStyle = theme.floorOak;
+          ctx.fillRect(430, 76, 336, 338);
+          drawGrid(ctx, 430, 76, 336, 338, 28, theme.floorOakGrain, 0.65);
+
+          // Missing machine footprint (45° Leg Press) pulsing coral -> swaps to 24kg Goblet Squat!
+          const missX = 468;
+          const missY = 122;
+          const missW = 126;
+          const missH = 88;
+          const coralPulse = 0.62 + 0.28 * Math.sin(subT * 7.5);
+          ctx.save();
+          ctx.globalAlpha = 1 - swapP * 0.72;
+          ctx.fillStyle = hexToRgba(theme.accentCoral, 0.22 * coralPulse);
+          ctx.fillRect(missX, missY, missW, missH);
+          ctx.strokeStyle = theme.accentCoral;
+          ctx.lineWidth = 2.2;
+          ctx.setLineDash([6, 4]);
+          ctx.strokeRect(missX, missY, missW, missH);
+          ctx.setLineDash([]);
+          ctx.fillStyle = theme.accentCoral;
+          ctx.font = `700 10px ${FONT_MONO}`;
+          ctx.textAlign = 'center';
+          ctx.fillText('MISSING STATION', missX + missW * 0.5, missY + 34);
+          ctx.fillText('45° LEG PRESS', missX + missW * 0.5, missY + 52);
+          ctx.restore();
+
+          // Kettlebell rack + Goblet Squat pad (target of biomechanical swap!)
+          const kbX = 626;
+          const kbY = 236;
+          const kbW = 114;
+          const kbH = 114;
+          ctx.fillStyle = theme.floorRubber;
+          ctx.fillRect(kbX, kbY, kbW, kbH);
+          ctx.strokeStyle = swapP > 0.2 ? theme.accentGreen : theme.wallPoche;
+          ctx.lineWidth = swapP > 0.2 ? 2.6 : 1.4;
+          ctx.strokeRect(kbX, kbY, kbW, kbH);
+
+          // Kettlebells drawn top-down
+          const kbCols = ['#C8423B', '#356BA8', '#D4A12A'];
+          for (let k = 0; k < 3; k++) {
+            ctx.fillStyle = theme.metalDark;
+            ctx.beginPath();
+            ctx.arc(kbX + 26 + k * 30, kbY + 28, 10, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = kbCols[k];
+            ctx.lineWidth = 2.5;
+            ctx.stroke();
+          }
+          ctx.fillStyle = swapP > 0.4 ? theme.accentGreen : theme.inkPrimary;
+          ctx.font = `700 10px ${FONT_MONO}`;
+          ctx.textAlign = 'center';
+          ctx.fillText('24kg GOBLET SQUAT', kbX + kbW * 0.5, kbY + 76);
+          ctx.fillStyle = theme.inkMuted;
+          ctx.font = `600 9px ${FONT_MONO}`;
+          ctx.fillText('BIOMECH MATCH 94%', kbX + kbW * 0.5, kbY + 94);
+
+          // Biomechanical Swap Arc from Missing Leg Press -> 24kg Goblet Squat
+          if (swapP > 0.01) {
+            const swapPts = [];
+            for (let i = 0; i <= 24; i++) {
+              const u = i / 24;
+              const sx = lerp(missX + missW * 0.5, kbX + kbW * 0.5, u);
+              const sy = lerp(missY + missH * 0.5, kbY + kbH * 0.42, u) - Math.sin(u * Math.PI) * 56;
+              swapPts.push([sx, sy]);
+            }
+            drawPolylineProgress(ctx, swapPts, swapP, {
+              color: theme.accentGreen,
+              glowColor: hexToRgba(theme.accentGreen, 0.34),
+              width: 3.4,
+              drawHead: true,
+              headRing: theme.accentGreen,
+            });
+          }
+
+          drawWallPerimeter(ctx, 414, 56, 368, 376, 9, theme);
+          ctx.fillStyle = theme.inkPrimary;
+          ctx.font = `700 11px ${FONT_MONO}`;
+          ctx.textAlign = 'left';
+          ctx.fillText('GYM 03 · WFH KETTLEBELL STUDIO (LONDON, 1F)', 420, 44);
+
+          ctx.restore();
+
+          // Live Compatibility Counter & Swap Summary Banner
+          const fitPct = Math.round(lerp(93, 68, easeInOutCubic(seg(subT, 0.3, 1.15))));
+          const walkM = Math.round(lerp(136, 55, compressP));
+
+          drawCalloutCard(ctx, vp.x + 22, vp.y + vp.h - 90, 356, 70, theme, {
+            alpha: enterP,
+            eyebrow: `COMPATIBILITY ${fitPct}% · BIOMECH SWAP ACTIVE`,
+            title: 'Leg Press → 24kg Goblet Squat',
+            subtitle: `Route ${walkM}m (136m → 55m) · Saves 81m & 3 stair climbs`,
+            accentBar: swapP > 0.4 ? theme.accentGreen : theme.accentCoral,
+          });
+
+          // PUSHED TO HEVY · POST /v1/routines confirmation stamp (lands at 12.3s, holds >1.0s)
+          if (subT >= 2.75) {
+            const sw = 312;
+            const sh = 64;
+            const sx = vp.x + vp.w - sw - 24;
+            const sy = vp.y + vp.h - sh - 22;
+            ctx.save();
+            ctx.translate(sx + sw * 0.5, sy + sh * 0.5);
+            ctx.scale(lerp(1.18, 1.0, stampP), lerp(1.18, 1.0, stampP));
+            ctx.rotate(lerp(-0.04, 0, stampP));
+            ctx.translate(-sw * 0.5, -sh * 0.5);
+
+            ctx.fillStyle = '#122921';
+            roundRectPath(ctx, 0, 0, sw, sh, theme.radius);
+            ctx.fill();
+            ctx.strokeStyle = '#34D399';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            ctx.fillStyle = '#34D399';
+            ctx.font = `700 10.5px ${FONT_MONO}`;
+            ctx.textAlign = 'left';
+            ctx.fillText('✓  TWO-WAY HEVY SYNC CONFIRMED', 16, 22);
+            ctx.fillStyle = '#ECFDF5';
+            ctx.font = `700 14px ${FONT_MONO}`;
+            ctx.fillText('PUSHED TO HEVY · POST /v1/routines', 16, 44);
+            ctx.restore();
+          }
+        }
+
+        ctx.restore();
+      }
+
+      // --- SHOT 4 (13.40 - 17.80s): Indoor Map Data Viz & 18:00 Peak-Hour Crunch ---
+      function renderShot4(ctx, vp, t, theme) {
+        const localT = t - 13.4; // 0 .. 4.4s
+        const pw = 800;
+        const ph = 470;
+        const baseFit = Math.min((vp.w - 36) / pw, (vp.h - 36) / ph);
+
+        const crunchMode = localT >= 2.25; // 15.65s -> 17.80s: Nordic Thermal 18:00 Peak Crunch
+        const cutP = easeInOutQuart(seg(localT, 2.25, 2.65));
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(vp.x, vp.y, vp.w, vp.h);
+        ctx.clip();
+
+        ctx.save();
+        ctx.translate(vp.x + vp.w * 0.5, vp.y + vp.h * 0.5);
+        const zoom4 = lerp(1.0, 1.12, easeInOutQuart(seg(localT, 0.3, 1.8)));
+        ctx.scale(baseFit * zoom4, baseFit * zoom4);
+        ctx.translate(-pw * 0.5, -ph * 0.5);
+
+        if (!crunchMode) {
+          // Gym 4: East River Iron & Turf (NYC, 2F)
+          drawConcreteFloor(ctx, 14, 14, pw - 28, ph - 28, theme);
+
+          // Sprint sled turf corridor
+          ctx.fillStyle = theme.floorTurf;
+          ctx.fillRect(42, 316, 512, 114);
+          for (let i = 0; i < 8; i++) {
+            if (i % 2 === 0) {
+              ctx.fillStyle = theme.floorTurfStripe;
+              ctx.fillRect(42 + i * 64, 316, 64, 114);
+            }
+          }
+
+          // Muscle-Group Territory Map zones (QUADS / CHEST / BACK / GLUTES)
+          const zones = [
+            { key: 'QUADS', x: 46, y: 54, w: 232, h: 214 },
+            { key: 'CHEST', x: 304, y: 54, w: 194, h: 112 },
+            { key: 'BACK', x: 304, y: 182, w: 194, h: 108 },
+            { key: 'GLUTES', x: 522, y: 182, w: 158, h: 108 },
+          ];
+          for (let i = 0; i < zones.length; i++) {
+            const z = zones[i];
+            const sw = MUSCLE_SWATCHES[z.key];
+            const zp = easeOutCubic(seg(localT, 0.52 + i * 0.08, 1.1 + i * 0.08));
+            if (zp > 0.01) {
+              ctx.save();
+              ctx.globalAlpha = zp;
+              ctx.fillStyle = hexToRgba(sw.hex, theme.isDark ? 0.24 : 0.18);
+              ctx.fillRect(z.x, z.y, z.w, z.h);
+              ctx.strokeStyle = hexToRgba(sw.hex, 0.78);
+              ctx.lineWidth = 1.6;
+              ctx.strokeRect(z.x, z.y, z.w, z.h);
+              // Territory pill
+              ctx.fillStyle = theme.isDark ? sw.dark : sw.hex;
+              roundRectPath(ctx, z.x + 8, z.y + 8, 68, 19, 2);
+              ctx.fill();
+              ctx.fillStyle = sw.light;
+              ctx.font = `700 9.5px ${FONT_MONO}`;
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              ctx.fillText(z.key, z.x + 42, z.y + 18);
+              ctx.restore();
+            }
+          }
+
+          // Equipment CAD inside zones
+          drawOakPlatform(ctx, 64, 92, 92, 102, theme, 0);
+          drawPowerRack(ctx, 82, 104, 56, 70, theme, true);
+          drawOakPlatform(ctx, 174, 92, 92, 102, theme, 0);
+          drawPowerRack(ctx, 192, 104, 56, 70, theme, true);
+          drawBenchStation(ctx, 326, 98, 72, 46, theme);
+          drawBenchStation(ctx, 412, 98, 72, 46, theme);
+          drawCableStack(ctx, 336, 218, 130, 52, theme);
+          drawDumbbellBay(ctx, 540, 224, 122, 24, theme);
+          drawStairCore(ctx, 704, 52, 68, 140, theme, '2F LOFT');
+
+          // Desire-Path Flow Ribbons (weighted bezier arteries with directional chevrons!)
+          const flowP = easeOutQuart(seg(localT, 0.15, 1.25));
+          const ribbons = [
+            { p0: [160, 192], cp: [290, 286], p1: [400, 242], weight: 1.0, lbl: '42%' },
+            { p0: [218, 192], cp: [300, 128], p1: [364, 122], weight: 0.72, lbl: '28%' },
+            { p0: [402, 242], cp: [580, 290], p1: [724, 128], weight: 0.8, lbl: '30%' },
+          ];
+          for (const rb of ribbons) {
+            const pts = [];
+            for (let s = 0; s <= 24; s++) {
+              const u = s / 24;
+              const bx = (1 - u) * (1 - u) * rb.p0[0] + 2 * (1 - u) * u * rb.cp[0] + u * u * rb.p1[0];
+              const by = (1 - u) * (1 - u) * rb.p0[1] + 2 * (1 - u) * u * rb.cp[1] + u * u * rb.p1[1];
+              pts.push([bx, by]);
+            }
+            drawPolylineProgress(ctx, pts, flowP, {
+              color: sampleRamp(SOLAR_RAMP, 0.72, 0.85),
+              glowColor: sampleRamp(SOLAR_RAMP, 0.62, 0.25),
+              width: 3 + rb.weight * 5,
+            });
+            // Moving directional chevron along ribbon
+            if (flowP > 0.4) {
+              const cu = (localT * 0.55 + rb.weight) % 0.85 + 0.08;
+              const cx = (1 - cu) * (1 - cu) * rb.p0[0] + 2 * (1 - cu) * cu * rb.cp[0] + cu * cu * rb.p1[0];
+              const cy = (1 - cu) * (1 - cu) * rb.p0[1] + 2 * (1 - cu) * cu * rb.cp[1] + cu * cu * rb.p1[1];
+              const dx = 2 * (1 - cu) * (rb.cp[0] - rb.p0[0]) + 2 * cu * (rb.p1[0] - rb.cp[0]);
+              const dy = 2 * (1 - cu) * (rb.cp[1] - rb.p0[1]) + 2 * cu * (rb.p1[1] - rb.cp[1]);
+              const ang = Math.atan2(dy, dx);
+              ctx.save();
+              ctx.translate(cx, cy);
+              ctx.rotate(ang);
+              ctx.strokeStyle = '#FFF8E4';
+              ctx.lineWidth = 2;
+              ctx.beginPath();
+              ctx.moveTo(-5, -4);
+              ctx.lineTo(3, 0);
+              ctx.lineTo(-5, 4);
+              ctx.stroke();
+              ctx.restore();
+            }
+          }
+
+          // Cross-Floor Superset Risk Tether
+          const supP = easeOutQuart(seg(localT, 1.1, 1.8));
+          if (supP > 0.01) {
+            drawPolylineProgress(ctx, [[110, 142], [438, 66], [738, 122]], supP, {
+              color: theme.accentCoral,
+              width: 2.6,
+              dash: [8, 5],
+              dashOffset: -localT * 30,
+            });
+            if (supP > 0.6) {
+              ctx.fillStyle = theme.accentCoral;
+              roundRectPath(ctx, 336, 46, 204, 24, 2);
+              ctx.fill();
+              ctx.fillStyle = '#FFF8E4';
+              ctx.font = `700 9.5px ${FONT_MONO}`;
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              ctx.fillText('CROSS-FLOOR SUPERSET RISK · 38m', 438, 58);
+            }
+          }
+
+          drawWallPerimeter(ctx, 14, 14, pw - 28, ph - 28, 11, theme);
+        } else {
+          // Gym 5: Nordic Thermal & Strength (Copenhagen, 2F) — 18:00 Peak-Hour Crunch Heatmap Wave!
+          const crunchWave = easeInOutCubic(seg(localT, 2.55, 3.65)); // 07:00 -> 18:00 Peak, holds 3.65 -> 4.40s (0.75s hold!)
+          drawConcreteFloor(ctx, 14, 14, pw - 28, ph - 28, theme);
+
+          // Nordic warm sauna & contrast thermal wing (east)
+          ctx.fillStyle = theme.saunaWood;
+          ctx.fillRect(574, 48, 192, 168);
+          for (let s = 56; s < 214; s += 10) {
+            ctx.strokeStyle = theme.saunaSlat;
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.moveTo(578, s); ctx.lineTo(762, s);
+            ctx.stroke();
+          }
+          ctx.fillStyle = '#FFF8E4';
+          ctx.font = `700 10px ${FONT_MONO}`;
+          ctx.textAlign = 'left';
+          ctx.fillText('NORDIC THERMAL SUITE', 590, 74);
+
+          // 6 Strength stations with live Peak-Hour Congestion Halos
+          const stations = [
+            { x: 64, y: 74, w: 108, h: 112, type: 'rack', peak: 0.96, label: 'RACK A' },
+            { x: 196, y: 74, w: 108, h: 112, type: 'rack', peak: 0.92, label: 'RACK B' },
+            { x: 328, y: 74, w: 108, h: 112, type: 'rack', peak: 0.88, label: 'RACK C' },
+            { x: 64, y: 238, w: 104, h: 64, type: 'bench', peak: 0.86, label: 'BENCH 1' },
+            { x: 196, y: 238, w: 104, h: 64, type: 'bench', peak: 0.74, label: 'BENCH 2' },
+            { x: 332, y: 238, w: 144, h: 66, type: 'cable', peak: 0.68, label: 'CABLES' },
+          ];
+
+          for (let i = 0; i < stations.length; i++) {
+            const st = stations[i];
+            const occ = lerp(0.18 + i * 0.03, st.peak, crunchWave);
+            const bandCol = occ > 0.82 ? CONGESTION_COLORS.peak
+              : occ > 0.62 ? CONGESTION_COLORS.busy
+              : occ > 0.4 ? CONGESTION_COLORS.moderate
+              : CONGESTION_COLORS.quiet;
+
+            // Congestion halo wave
+            const cx = st.x + st.w * 0.5;
+            const cy = st.y + st.h * 0.5;
+            const haloR = Math.max(st.w, st.h) * (0.62 + occ * 0.34);
+            const grad = ctx.createRadialGradient(cx, cy, 8, cx, cy, haloR);
+            grad.addColorStop(0, hexToRgba(bandCol, 0.48 * occ));
+            grad.addColorStop(1, hexToRgba(bandCol, 0));
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.arc(cx, cy, haloR, 0, Math.PI * 2);
+            ctx.fill();
+
+            if (st.type === 'rack') {
+              drawOakPlatform(ctx, st.x, st.y, st.w, st.h, theme, 0);
+              drawPowerRack(ctx, st.x + 22, st.y + 14, st.w - 44, st.h - 36, theme, true);
+            } else if (st.type === 'bench') {
+              drawBenchStation(ctx, st.x, st.y, st.w, st.h, theme);
+            } else {
+              drawCableStack(ctx, st.x, st.y, st.w, st.h, theme);
+            }
+
+            // Station occupancy ring & pill
+            ctx.strokeStyle = bandCol;
+            ctx.lineWidth = 2.2;
+            ctx.strokeRect(st.x - 3, st.y - 3, st.w + 6, st.h + 6);
+            ctx.fillStyle = bandCol;
+            roundRectPath(ctx, st.x, st.y + st.h + 8, 66, 17, 2);
+            ctx.fill();
+            ctx.fillStyle = '#FFFFFF';
+            ctx.font = `700 9px ${FONT_MONO}`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(`${Math.round(occ * 100)}% BUSY`, st.x + 33, st.y + st.h + 16.5);
+          }
+
+          drawStairCore(ctx, 694, 248, 68, 134, theme, '2F');
+          drawWallPerimeter(ctx, 14, 14, pw - 28, ph - 28, 11, theme);
+        }
+
+        ctx.restore();
+
+        // Architectural wipe edge for NYC -> Copenhagen cut
+        if (crunchMode && cutP < 0.999) {
+          const lineX = vp.x + vp.w * cutP;
+          ctx.fillStyle = theme.accentCoral;
+          ctx.fillRect(lineX - 2, vp.y, 4, vp.h);
+        }
+
+        ctx.restore();
+
+        // Shot 4 HUD overlay
+        if (!crunchMode) {
+          drawCalloutCard(ctx, vp.x + 22, vp.y + 20, 356, 62, theme, {
+            alpha: easeOutCubic(seg(localT, 0.08, 0.45)),
+            eyebrow: 'GYM 04 · EAST RIVER IRON & TURF · NYC (2F)',
+            title: 'Desire-Path Flow & Muscle Territory',
+            subtitle: 'Weighted traffic ribbons · Cross-floor superset warning',
+            accentBar: theme.accentPrimary,
+          });
+        } else {
+          const crunchWave = easeInOutCubic(seg(localT, 2.55, 3.65));
+          const hourVal = Math.round(lerp(7, 18, crunchWave));
+          const hourStr = `${String(hourVal).padStart(2, '0')}:00`;
+          const occPct = Math.round(lerp(22, 94, crunchWave));
+
+          drawCalloutCard(ctx, vp.x + 22, vp.y + 20, 368, 62, theme, {
+            alpha: easeOutCubic(seg(localT, 2.3, 2.7)),
+            eyebrow: 'GYM 05 · NORDIC THERMAL & STRENGTH · COPENHAGEN',
+            title: `${hourStr} Peak-Hour Crunch · ${occPct}% Racks Busy`,
+            subtitle: 'Quiet 07:30 (22%) vs Peak 18:00 (94%) · Crowd forecast',
+            accentBar: occPct > 75 ? CONGESTION_COLORS.peak : CONGESTION_COLORS.quiet,
+          });
+
+          // Compact hourly scrubber strip bottom-left
+          const bx = vp.x + 22;
+          const by = vp.y + vp.h - 68;
+          const bw = 310;
+          ctx.save();
+          ctx.fillStyle = theme.cardBg;
+          roundRectPath(ctx, bx, by, bw, 46, theme.radius);
+          ctx.fill();
+          ctx.strokeStyle = theme.cardBorder;
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+
+          ctx.fillStyle = theme.inkMuted;
+          ctx.font = `700 9px ${FONT_MONO}`;
+          ctx.textAlign = 'left';
+          ctx.fillText('07:00 QUIET', bx + 12, by + 16);
+          ctx.fillStyle = CONGESTION_COLORS.peak;
+          ctx.textAlign = 'right';
+          ctx.fillText('18:00 PEAK CRUNCH', bx + bw - 12, by + 16);
+
+          // Bar track
+          const tx = bx + 12;
+          const ty = by + 26;
+          const tw = bw - 24;
+          const barGrad = ctx.createLinearGradient(tx, ty, tx + tw, ty);
+          barGrad.addColorStop(0, CONGESTION_COLORS.quiet);
+          barGrad.addColorStop(0.45, CONGESTION_COLORS.moderate);
+          barGrad.addColorStop(0.75, CONGESTION_COLORS.busy);
+          barGrad.addColorStop(1, CONGESTION_COLORS.peak);
+          ctx.fillStyle = barGrad;
+          roundRectPath(ctx, tx, ty, tw, 8, 4);
+          ctx.fill();
+          // Live needle
+          const nx = tx + tw * crunchWave;
+          ctx.fillStyle = '#FFFFFF';
+          ctx.strokeStyle = '#181C22';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(nx, ty + 4, 6.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // --- SHOT 5 (17.80 - 21.40s): Public-Data OSM Seeding & Equipment Taxonomy Cleanup ---
+      function renderShot5(ctx, vp, t, theme) {
+        const localT = t - 17.8; // 0 .. 3.6s
+        const rotP = easeInOutQuart(seg(localT, 0.25, 1.55));
+        const tileP = easeOutQuart(seg(localT, 1.25, 2.05));
+        const taxP = springSettle(seg(localT, 1.85, 2.45)); // Holds cleanly 2.45 -> 3.60s (1.15s hold!)
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(vp.x, vp.y, vp.w, vp.h);
+        ctx.clip();
+
+        // Subtle urban parcel grid fading into crisp orthographic GymSpec metric grid
+        ctx.fillStyle = theme.sheetBg;
+        ctx.fillRect(vp.x, vp.y, vp.w, vp.h);
+        drawGrid(ctx, vp.x, vp.y, vp.w, vp.h, 32, theme.isDark ? 'rgba(56,189,248,0.08)' : 'rgba(37,42,50,0.07)', 1);
+
+        const cx = vp.x + vp.w * 0.36;
+        const cy = vp.y + vp.h * 0.52;
+        const scale = Math.min(vp.w, vp.h) / 520;
+
+        // Faint street map underlay fading away as footprint snaps to orthographic grid
+        ctx.save();
+        ctx.globalAlpha = lerp(0.55, 0.08, rotP);
+        ctx.translate(cx, cy);
+        ctx.rotate(-0.32);
+        ctx.strokeStyle = theme.isDark ? '#38BDF8' : '#7C8590';
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.moveTo(-360, -140); ctx.lineTo(360, -140);
+        ctx.moveTo(-360, 145); ctx.lineTo(360, 145);
+        ctx.moveTo(-180, -240); ctx.lineTo(-180, 240);
+        ctx.moveTo(195, -240); ctx.lineTo(195, 240);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+
+        // OSM Building Footprint Polygon rotating (-18deg -> 0deg) & snapping into tiled GymSpec floorplan!
+        const angle = lerp(-0.314, 0, rotP);
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.scale(scale, scale);
+        ctx.rotate(angle);
+
+        const fw = 360;
+        const fh = 250;
+        const ox = -fw * 0.5;
+        const oy = -fh * 0.5;
+
+        // Raw OSM polygon glow before snap
+        ctx.fillStyle = hexToRgba(theme.accentSecondary, lerp(0.24, 0.04, tileP));
+        ctx.fillRect(ox, oy, fw, fh);
+
+        // Tiled GymSpec floorplan reveals cleanly inside snapped footprint
+        if (tileP > 0.01) {
+          ctx.save();
+          ctx.globalAlpha = tileP;
+          drawConcreteFloor(ctx, ox, oy, fw, fh, theme);
+          drawOakPlatform(ctx, ox + 26, oy + 26, 92, 94, theme, 0);
+          drawPowerRack(ctx, ox + 46, oy + 38, 52, 62, theme, true);
+          drawOakPlatform(ctx, ox + 26, oy + 132, 92, 94, theme, 0);
+          drawPowerRack(ctx, ox + 46, oy + 144, 52, 62, theme, true);
+          drawBenchStation(ctx, ox + 142, oy + 34, 72, 44, theme);
+          drawCableStack(ctx, ox + 142, oy + 102, 114, 54, theme, theme.accentPrimary);
+          drawDumbbellBay(ctx, ox + 142, oy + 184, 118, 22, theme);
+          drawStairCore(ctx, ox + 286, oy + 32, 50, 96, theme, 'GF');
+          drawWallPerimeter(ctx, ox, oy, fw, fh, 9, theme);
+          ctx.restore();
+        }
+
+        // Crisp OSM vector outline & vertex handles
+        ctx.strokeStyle = tileP > 0.6 ? theme.wallPoche : theme.accentSecondary;
+        ctx.lineWidth = tileP > 0.6 ? 2 : 2.8;
+        ctx.strokeRect(ox, oy, fw, fh);
+
+        const verts = [[ox, oy], [ox + fw, oy], [ox + fw, oy + fh], [ox, oy + fh]];
+        for (const [vx, vy] of verts) {
+          ctx.fillStyle = theme.accentPrimary;
+          ctx.fillRect(vx - 4, vy - 4, 8, 8);
+        }
+
+        // Footprint coordinate badge
+        ctx.fillStyle = theme.badgeDarkBg;
+        roundRectPath(ctx, ox + 10, oy - 28, 232, 22, 2);
+        ctx.fill();
+        ctx.fillStyle = theme.badgeDarkText;
+        ctx.font = `700 9.5px ${FONT_MONO}`;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        const degText = `${Math.abs(angle * 57.3).toFixed(1)}°`;
+        ctx.fillText(rotP > 0.92 ? 'OSM way/19482731 · SNAPPED 0.0°' : `OSM way/19482731 · ALIGNING ${degText}`, ox + 18, oy - 17);
+        ctx.restore();
+
+        // Right-side column: Cost Guardrails + Equipment Taxonomy Cleanup Card
+        const rx = vp.x + vp.w * 0.63;
+        const rw = Math.min(350, vp.w * 0.34);
+
+        const c1 = easeOutCubic(seg(localT, 0.2, 0.65));
+        const c2 = easeOutCubic(seg(localT, 1.35, 1.85));
+
+        // Economics & Public Data Guardrails Card
+        drawCalloutCard(ctx, rx, vp.y + 44, rw, 134, theme, {
+          alpha: c2,
+          slideY: (1 - c2) * 14,
+          eyebrow: 'PUBLIC DATA ONLY · ZERO PAID MAP APIS',
+          title: 'GymSpec 0.1-beta Seeding',
+          subtitle: 'ODbL Footprints + Chain Priors + 6-Frame VLM',
+          accentBar: theme.accentSecondary,
+        });
+
+        // Metric chips inside economics card
+        if (c2 > 0.1) {
+          ctx.save();
+          ctx.globalAlpha = c2;
+          const chips = [
+            { k: 'SEED COST', v: '$0.004 / gym' },
+            { k: 'USER CAP', v: '$0.05 / day' },
+          ];
+          const cw = (rw - 34) / 2;
+          for (let i = 0; i < chips.length; i++) {
+            const cxChip = rx + 14 + i * (cw + 8);
+            const cyChip = vp.y + 116;
+            ctx.fillStyle = theme.isDark ? 'rgba(34,211,238,0.1)' : 'rgba(37,42,50,0.07)';
+            roundRectPath(ctx, cxChip, cyChip, cw, 46, 3);
+            ctx.fill();
+            ctx.fillStyle = theme.inkMuted;
+            ctx.font = `700 8.5px ${FONT_MONO}`;
+            ctx.textAlign = 'left';
+            ctx.fillText(chips[i].k, cxChip + 10, cyChip + 16);
+            ctx.fillStyle = theme.inkPrimary;
+            ctx.font = `700 12.5px ${FONT_MONO}`;
+            ctx.fillText(chips[i].v, cxChip + 10, cyChip + 35);
+          }
+          ctx.restore();
+        }
+
+        // Equipment Taxonomy Cleanup Card (`machine` -> `dual_pulley_cable_stack`)
+        if (localT >= 1.8) {
+          const tx = rx;
+          const ty = vp.y + 204;
+          const th = 148;
+          ctx.save();
+          ctx.globalAlpha = clamp(seg(localT, 1.8, 2.05), 0, 1);
+          ctx.translate(tx + rw * 0.5, ty + th * 0.5);
+          ctx.scale(lerp(0.92, 1.0, taxP), lerp(0.92, 1.0, taxP));
+          ctx.translate(-rw * 0.5, -th * 0.5);
+
+          ctx.fillStyle = theme.cardBg;
+          roundRectPath(ctx, 0, 0, rw, th, theme.radius);
+          ctx.fill();
+          ctx.strokeStyle = theme.accentPrimary;
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+          ctx.fillStyle = theme.accentPrimary;
+          ctx.fillRect(0, 0, 4, th);
+
+          ctx.fillStyle = theme.accentPrimary;
+          ctx.font = `700 9.5px ${FONT_MONO}`;
+          ctx.textAlign = 'left';
+          ctx.fillText('EQUIPMENT TAXONOMY FLYWHEEL', 16, 22);
+
+          // Old noisy tag with strikethrough
+          ctx.fillStyle = hexToRgba(theme.accentCoral, 0.14);
+          roundRectPath(ctx, 16, 36, rw - 32, 30, 3);
+          ctx.fill();
+          ctx.fillStyle = theme.accentCoral;
+          ctx.font = `600 12.5px ${FONT_MONO}`;
+          ctx.fillText('raw: "machine"', 26, 55);
+          ctx.strokeStyle = theme.accentCoral;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(64, 51);
+          ctx.lineTo(136, 51);
+          ctx.stroke();
+
+          // Arrow
+          ctx.fillStyle = theme.inkMuted;
+          ctx.font = `700 12px ${FONT_MONO}`;
+          ctx.fillText('↓  typed GymSpec archetype', 24, 83);
+
+          // Clean normalized archetype
+          ctx.fillStyle = hexToRgba(theme.accentGreen, 0.16);
+          roundRectPath(ctx, 16, 94, rw - 32, 38, 3);
+          ctx.fill();
+          ctx.strokeStyle = theme.accentGreen;
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+          ctx.fillStyle = theme.isDark ? '#6EE7B7' : '#166547';
+          ctx.font = `700 12.5px ${FONT_MONO}`;
+          ctx.fillText('dual_pulley_cable_stack', 26, 113);
+          ctx.fillStyle = theme.inkMuted;
+          ctx.font = `600 9px ${FONT_MONO}`;
+          ctx.fillText('station-scoped PR · 2:1 ratio', 26, 127);
+
+          ctx.restore();
+        }
+
+        // Top-left header pill
+        drawCalloutCard(ctx, vp.x + 22, vp.y + 20, 326, 56, theme, {
+          alpha: c1,
+          slideY: (1 - c1) * 8,
+          eyebrow: 'SEEDED → MAPPED → VERIFIED',
+          title: 'OpenStreetMap to Floorplan',
+          subtitle: 'Zero CAD authoring · 30s community verify',
+          accentBar: theme.accentSecondary,
+        });
+
+        ctx.restore();
+      }
+
+      // --- SHOT 6 (21.40 - 24.00s): Clean 3-Floor Miniature Silhouette + Editorial Lockup + 1.4s Calm Hold ---
+      function renderShot6(ctx, vp, t, theme) {
+        const localT = t - 21.4; // 0 .. 2.6s (settles by 1.2s -> full 1.4s calm hold!)
+        const stackP = easeOutQuart(seg(localT, 0.0, 0.95));
+        const eyeP = easeOutCubic(seg(localT, 0.42, 0.85));
+        const headP = easeOutCubic(seg(localT, 0.50, 0.96));
+        const subP = easeOutCubic(seg(localT, 0.58, 1.08));
+        const footP = easeOutCubic(seg(localT, 0.68, 1.18));
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(vp.x, vp.y, vp.w, vp.h);
+        ctx.clip();
+
+        ctx.fillStyle = theme.sheetBg;
+        ctx.fillRect(vp.x, vp.y, vp.w, vp.h);
+        drawGrid(ctx, vp.x, vp.y, vp.w, vp.h, 36, theme.isDark ? 'rgba(34,211,238,0.05)' : 'rgba(37,42,50,0.045)', 1);
+
+        // Centered 3-Floor Isometric Miniature Silhouette
+        const cx = vp.x + vp.w * 0.5;
+        const cy = vp.y + vp.h * 0.37;
+        const floorW = Math.min(250, vp.w * 0.28);
+        const floorH = floorW * 0.48;
+        const gap = floorH * 0.44;
+
+        const floors = [
+          { code: 'B1', label: 'POOL & SAUNA', yOff: gap, accent: theme.accentSecondary, delay: 0.0 },
+          { code: 'GF', label: 'STRENGTH HALL', yOff: 0, accent: theme.accentPrimary, delay: 0.08 },
+          { code: 'L1', label: 'CARDIO MEZZANINE', yOff: -gap, accent: theme.accentGold, delay: 0.16 },
+        ];
+
+        // Vertical datum line connecting stair cores across all 3 levels
+        ctx.save();
+        ctx.globalAlpha = stackP * 0.7;
+        ctx.strokeStyle = theme.accentPrimary;
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(cx + floorW * 0.26, cy - gap - 22);
+        ctx.lineTo(cx + floorW * 0.26, cy + gap + 22);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+
+        for (let i = 0; i < floors.length; i++) {
+          const fl = floors[i];
+          const fp = easeOutQuart(seg(localT, fl.delay, fl.delay + 0.78));
+          const slide = (1 - fp) * 28;
+          const fy = cy + fl.yOff + slide;
+
+          ctx.save();
+          ctx.globalAlpha = fp;
+          ctx.translate(cx, fy);
+
+          // Isometric diamond plate
+          ctx.beginPath();
+          ctx.moveTo(0, -floorH * 0.5);
+          ctx.lineTo(floorW * 0.5, 0);
+          ctx.lineTo(0, floorH * 0.5);
+          ctx.lineTo(-floorW * 0.5, 0);
+          ctx.closePath();
+
+          ctx.fillStyle = theme.isDark ? 'rgba(18, 28, 42, 0.92)' : 'rgba(244, 242, 236, 0.96)';
+          ctx.fill();
+          ctx.strokeStyle = theme.wallPoche;
+          ctx.lineWidth = 2;
+          ctx.stroke();
+
+          // Architectural slab thickness edge
+          ctx.beginPath();
+          ctx.moveTo(-floorW * 0.5, 0);
+          ctx.lineTo(0, floorH * 0.5);
+          ctx.lineTo(floorW * 0.5, 0);
+          ctx.lineTo(floorW * 0.5, 6);
+          ctx.lineTo(0, floorH * 0.5 + 6);
+          ctx.lineTo(-floorW * 0.5, 6);
+          ctx.closePath();
+          ctx.fillStyle = theme.isDark ? '#1F3145' : '#2E343D';
+          ctx.fill();
+
+          // Interior miniature signature feature per floor
+          if (fl.code === 'B1') {
+            ctx.beginPath();
+            ctx.moveTo(-floorW * 0.22, -floorH * 0.04);
+            ctx.lineTo(floorW * 0.14, -floorH * 0.22);
+            ctx.lineTo(floorW * 0.26, -floorH * 0.02);
+            ctx.lineTo(-floorW * 0.10, floorH * 0.16);
+            ctx.closePath();
+            ctx.fillStyle = sampleRamp(OCEAN_RAMP, 0.65, 0.85);
+            ctx.fill();
+          } else if (fl.code === 'GF') {
+            // Miniature thermal oak platforms glow
+            drawSolarBloom(ctx, -floorW * 0.12, 0, floorW * 0.22, 0.72, 22.8);
+            ctx.strokeStyle = theme.accentPrimary;
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(-floorW * 0.22, 2);
+            ctx.lineTo(-floorW * 0.02, -8);
+            ctx.lineTo(floorW * 0.18, 4);
+            ctx.stroke();
+          } else {
+            // Atrium void cutout
+            ctx.beginPath();
+            ctx.moveTo(-floorW * 0.24, 0);
+            ctx.lineTo(-floorW * 0.02, -floorH * 0.2);
+            ctx.lineTo(floorW * 0.12, 0);
+            ctx.lineTo(-floorW * 0.1, floorH * 0.2);
+            ctx.closePath();
+            ctx.fillStyle = theme.voidBg;
+            ctx.fill();
+            ctx.strokeStyle = theme.glassFrame;
+            ctx.lineWidth = 1.2;
+            ctx.stroke();
+          }
+
+          // Side leader callout
+          ctx.strokeStyle = theme.sheetSubBorder;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(floorW * 0.52, 0);
+          ctx.lineTo(floorW * 0.68, 0);
+          ctx.stroke();
+
+          ctx.fillStyle = fl.accent;
+          ctx.font = `700 10.5px ${FONT_MONO}`;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(`${fl.code} · ${fl.label}`, floorW * 0.72, 0);
+
+          ctx.restore();
+        }
+
+        // Crisp Editorial End Lockup
+        const textBaseY = vp.y + vp.h * 0.67;
+
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        // Eyebrow
+        ctx.globalAlpha = eyeP;
+        ctx.fillStyle = theme.accentPrimary;
+        ctx.font = `700 11px ${FONT_MONO}`;
+        ctx.fillText('OPEN ARCHITECTURAL FLOORPLAN STANDARD', cx, textBaseY - 34 + (1 - eyeP) * 8);
+
+        // Primary Headline
+        ctx.globalAlpha = headP;
+        ctx.fillStyle = theme.inkPrimary;
+        const headSize = Math.round(clamp(vp.w * 0.044, 26, 48));
+        ctx.font = `800 ${headSize}px ${FONT_SANS}`;
+        ctx.fillText('ARCHITECTURAL GYM ATLAS', cx, textBaseY + (1 - headP) * 10);
+
+        // Subline
+        ctx.globalAlpha = subP;
+        ctx.fillStyle = theme.inkSecondary;
+        const subSize = Math.round(clamp(vp.w * 0.017, 13, 18));
+        ctx.font = `500 ${subSize}px ${FONT_SANS}`;
+        ctx.fillText('GymSpec 0.1-beta · Strava for indoor gym space · Built for Hevy Labs', cx, textBaseY + 38 + (1 - subP) * 8);
+
+        // Footer Spec Strip
+        ctx.globalAlpha = footP;
+        ctx.fillStyle = theme.inkMuted;
+        ctx.font = `600 10.5px ${FONT_MONO}`;
+        ctx.fillText('5 GYMS  ·  3 FLOORS  ·  TWO-WAY HEVY API  ·  PUBLIC DATA ONLY', cx, textBaseY + 72);
+
+        ctx.restore();
+        ctx.restore();
+      }
+
+      // =========================================================================
+      // 5. THREE MARKETING DESIGN TREATMENTS (MONOGRAPH / TELEMETRY / EDITORIAL)
+      // =========================================================================
+
+      function renderShotToViewport(ctx, vp, t, theme) {
+        if (t < 3.8) renderShot1(ctx, vp, t, theme);
+        else if (t < 8.2) renderShot2(ctx, vp, t, theme);
+        else if (t < 13.4) renderShot3(ctx, vp, t, theme);
+        else if (t < 17.8) renderShot4(ctx, vp, t, theme);
+        else if (t < 21.4) renderShot5(ctx, vp, t, theme);
+        else renderShot6(ctx, vp, t, theme);
+      }
+
+      function drawRegistrationTicks(ctx, x, y, w, h, color) {
+        const len = 10;
+        const off = 5;
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        // Top-left
+        ctx.moveTo(x - off, y); ctx.lineTo(x - off - len, y);
+        ctx.moveTo(x, y - off); ctx.lineTo(x, y - off - len);
+        // Top-right
+        ctx.moveTo(x + w + off, y); ctx.lineTo(x + w + off + len, y);
+        ctx.moveTo(x + w, y - off); ctx.lineTo(x + w, y - off - len);
+        // Bottom-left
+        ctx.moveTo(x - off, y + h); ctx.lineTo(x - off - len, y + h);
+        ctx.moveTo(x, y + h + off); ctx.lineTo(x, y + h + off + len);
+        // Bottom-right
+        ctx.moveTo(x + w + off, y + h); ctx.lineTo(x + w + off + len, y + h);
+        ctx.moveTo(x + w, y + h + off); ctx.lineTo(x + w, y + h + off + len);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function drawMonographChrome(ctx, W, H, t, shot, theme) {
+        // Dark drafting desk backdrop
+        ctx.fillStyle = theme.deskBg;
+        ctx.fillRect(0, 0, W, H);
+        drawGrid(ctx, 0, 0, W, H, 32, theme.deskGrid, 1);
+
+        const padX = Math.round(W * 0.03);
+        const padY = Math.round(H * 0.042);
+        const sx = padX;
+        const sy = padY;
+        const sw = W - padX * 2;
+        const sh = H - padY * 2;
+
+        // Sheet shadow
+        ctx.fillStyle = 'rgba(4, 6, 10, 0.5)';
+        ctx.fillRect(sx + 6, sy + 8, sw, sh);
+
+        // Warm drafting paper sheet
+        ctx.fillStyle = theme.sheetBg;
+        ctx.fillRect(sx, sy, sw, sh);
+
+        const headerH = 38;
+        const footerH = 30;
+        ctx.fillStyle = theme.sheetHeader;
+        ctx.fillRect(sx, sy, sw, headerH);
+        ctx.fillRect(sx, sy + sh - footerH, sw, footerH);
+
+        // Viewport inside the drafting plate
+        const vp = {
+          x: sx + 8,
+          y: sy + headerH + 6,
+          w: sw - 16,
+          h: sh - headerH - footerH - 12,
+        };
+
+        renderShotToViewport(ctx, vp, t, theme);
+
+        // Double architectural sheet border & registration ticks
+        ctx.strokeStyle = theme.sheetBorder;
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(sx, sy, sw, sh);
+        ctx.strokeStyle = theme.sheetSubBorder;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(sx + 5, sy + 5, sw - 10, sh - 10);
+        drawRegistrationTicks(ctx, sx, sy, sw, sh, 'rgba(244,242,236,0.34)');
+
+        // Header title block
+        ctx.fillStyle = theme.inkPrimary;
+        ctx.font = `700 11.5px ${FONT_MONO}`;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`${shot.sheet}  |  ARCHITECTURAL GYM ATLAS`, sx + 16, sy + headerH * 0.5);
+
+        ctx.fillStyle = theme.inkSecondary;
+        ctx.font = `600 11px ${FONT_SANS}`;
+        ctx.textAlign = 'center';
+        ctx.fillText(shot.gym, sx + sw * 0.5, sy + headerH * 0.5);
+
+        ctx.fillStyle = theme.accentPrimary;
+        ctx.font = `700 10.5px ${FONT_MONO}`;
+        ctx.textAlign = 'right';
+        ctx.fillText(`${shot.floor}  ·  ${t.toFixed(2).padStart(5, '0')}s`, sx + sw - 16, sy + headerH * 0.5);
+
+        // Footer scale bar & sheet metadata
+        const fy = sy + sh - footerH * 0.5;
+        ctx.fillStyle = theme.inkMuted;
+        ctx.font = `600 9.5px ${FONT_MONO}`;
+        ctx.textAlign = 'left';
+        ctx.fillText('GYMSPEC 0.1-BETA · ORTHOGRAPHIC 1:100 · NORTH ↑', sx + 16, fy);
+
+        // Scale bar graphic (0 - 5 - 10m)
+        const sbx = sx + sw - 168;
+        ctx.strokeStyle = theme.inkPrimary;
+        ctx.lineWidth = 1.4;
+        ctx.strokeRect(sbx, fy - 4, 80, 7);
+        ctx.fillStyle = theme.inkPrimary;
+        ctx.fillRect(sbx, fy - 4, 40, 7);
+        ctx.fillStyle = theme.inkSecondary;
+        ctx.font = `600 9px ${FONT_MONO}`;
+        ctx.textAlign = 'left';
+        ctx.fillText('0     5     10m', sbx + 86, fy + 0.5);
+
+        // Subtle progress bar along sheet bottom edge
+        ctx.fillStyle = theme.accentPrimary;
+        ctx.fillRect(sx, sy + sh - 2.5, sw * (t / REEL_DURATION), 2.5);
+      }
+
+      function drawTelemetryChrome(ctx, W, H, t, shot, theme) {
+        ctx.fillStyle = theme.deskBg;
+        ctx.fillRect(0, 0, W, H);
+        drawGrid(ctx, 0, 0, W, H, 28, theme.deskGrid, 1);
+
+        const topH = 44;
+        const botH = 34;
+        const pad = 16;
+
+        // Top brutalist telemetry bar
+        ctx.fillStyle = theme.sheetHeader;
+        ctx.fillRect(pad, pad, W - pad * 2, topH);
+        ctx.strokeStyle = theme.cardBorder;
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(pad, pad, W - pad * 2, topH);
+
+        // Left pulsing status beacon (deterministic)
+        const pulse = 0.55 + 0.45 * Math.sin(t * 5.2);
+        ctx.fillStyle = hexToRgba('#22D3EE', pulse);
+        ctx.fillRect(pad + 14, pad + 17, 10, 10);
+
+        ctx.fillStyle = theme.inkPrimary;
+        ctx.font = `700 12px ${FONT_MONO}`;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`GYMSPEC::HUD  //  ${shot.id} ${shot.floor}`, pad + 34, pad + topH * 0.5);
+
+        ctx.fillStyle = theme.inkSecondary;
+        ctx.font = `600 11px ${FONT_MONO}`;
+        ctx.textAlign = 'right';
+        const frameNum = String(Math.round(t * REEL_FPS)).padStart(4, '0');
+        ctx.fillText(`T+${t.toFixed(2).padStart(5, '0')}s  |  FRM ${frameNum}  |  60FPS DETERMINISTIC`, W - pad - 14, pad + topH * 0.5);
+
+        // Main HUD viewport
+        const vp = {
+          x: pad,
+          y: pad + topH + 10,
+          w: W - pad * 2,
+          h: H - pad * 2 - topH - botH - 20,
+        };
+        ctx.fillStyle = theme.sheetBg;
+        ctx.fillRect(vp.x, vp.y, vp.w, vp.h);
+
+        renderShotToViewport(ctx, vp, t, theme);
+
+        // Sharp HUD frame + corner reticles
+        ctx.strokeStyle = theme.sheetSubBorder;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(vp.x, vp.y, vp.w, vp.h);
+        ctx.strokeStyle = '#22D3EE';
+        ctx.lineWidth = 2;
+        const c = 14;
+        ctx.beginPath();
+        ctx.moveTo(vp.x, vp.y + c); ctx.lineTo(vp.x, vp.y); ctx.lineTo(vp.x + c, vp.y);
+        ctx.moveTo(vp.x + vp.w - c, vp.y); ctx.lineTo(vp.x + vp.w, vp.y); ctx.lineTo(vp.x + vp.w, vp.y + c);
+        ctx.moveTo(vp.x, vp.y + vp.h - c); ctx.lineTo(vp.x, vp.y + vp.h); ctx.lineTo(vp.x + c, vp.y + vp.h);
+        ctx.moveTo(vp.x + vp.w - c, vp.y + vp.h); ctx.lineTo(vp.x + vp.w, vp.y + vp.h); ctx.lineTo(vp.x + vp.w, vp.y + vp.h - c);
+        ctx.stroke();
+
+        // Bottom KPI ticker strip
+        const by = H - pad - botH;
+        ctx.fillStyle = theme.sheetHeader;
+        ctx.fillRect(pad, by, W - pad * 2, botH);
+        ctx.strokeStyle = theme.sheetSubBorder;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(pad, by, W - pad * 2, botH);
+
+        ctx.fillStyle = '#22D3EE';
+        ctx.font = `700 10.5px ${FONT_MONO}`;
+        ctx.textAlign = 'left';
+        ctx.fillText(`ACTIVE: ${shot.metricLabel}  →  ${shot.metricValue}`, pad + 14, by + botH * 0.5);
+
+        ctx.fillStyle = theme.inkMuted;
+        ctx.textAlign = 'right';
+        ctx.fillText(`${shot.accentTag}`, W - pad - 14, by + botH * 0.5);
+
+        // Cyan progress rail
+        ctx.fillStyle = '#22D3EE';
+        ctx.fillRect(pad, by + botH - 2, (W - pad * 2) * (t / REEL_DURATION), 2);
+      }
+
+      function wrapLines(ctx, text, maxW) {
+        const words = text.split(' ');
+        const lines = [];
+        let cur = '';
+        for (const w of words) {
+          const test = cur ? `${cur} ${w}` : w;
+          if (ctx.measureText(test).width > maxW && cur) {
+            lines.push(cur);
+            cur = w;
+          } else {
+            cur = test;
+          }
+        }
+        if (cur) lines.push(cur);
+        return lines;
+      }
+
+      function drawEditorialChrome(ctx, W, H, t, shot, theme) {
+        ctx.fillStyle = theme.deskBg;
+        ctx.fillRect(0, 0, W, H);
+
+        // Asymmetric 65% architectural plan left / 35% editorial story rail right
+        const splitX = Math.round(W * 0.65);
+        const pad = 16;
+
+        // Left 65% viewport
+        const vp = {
+          x: pad,
+          y: pad,
+          w: splitX - pad - 8,
+          h: H - pad * 2,
+        };
+        ctx.fillStyle = theme.sheetBg;
+        ctx.fillRect(vp.x, vp.y, vp.w, vp.h);
+
+        renderShotToViewport(ctx, vp, t, theme);
+
+        ctx.strokeStyle = theme.sheetBorder;
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(vp.x, vp.y, vp.w, vp.h);
+
+        // Circular architectural detail loupe badge on top-right of left viewport
+        const loupeR = Math.min(40, vp.h * 0.085);
+        const lx = vp.x + vp.w - loupeR - 18;
+        const ly = vp.y + loupeR + 18;
+        ctx.save();
+        ctx.fillStyle = 'rgba(22, 26, 32, 0.88)';
+        ctx.beginPath();
+        ctx.arc(lx, ly, loupeR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = theme.accentPrimary;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        // Crosshair inside loupe
+        ctx.strokeStyle = 'rgba(255, 207, 103, 0.35)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(lx - loupeR + 8, ly); ctx.lineTo(lx + loupeR - 8, ly);
+        ctx.moveTo(lx, ly - loupeR + 8); ctx.lineTo(lx, ly + loupeR - 8);
+        ctx.stroke();
+        ctx.fillStyle = '#FFCF67';
+        ctx.font = `700 11px ${FONT_MONO}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`S${shot.id}`, lx, ly - 8);
+        ctx.fillStyle = '#EAE6DC';
+        ctx.font = `600 8.5px ${FONT_MONO}`;
+        ctx.fillText('LOUPE', lx, ly + 8);
+        ctx.restore();
+
+        // Right 35% editorial story rail
+        const rx = splitX + 8;
+        const rw = W - rx - pad;
+        const ry = pad;
+        const rh = H - pad * 2;
+
+        ctx.fillStyle = theme.railBg;
+        ctx.fillRect(rx, ry, rw, rh);
+        ctx.strokeStyle = theme.railBorder;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(rx, ry, rw, rh);
+
+        const localShotT = t - shot.start;
+        const e1 = easeOutCubic(seg(localShotT, 0.0, 0.36));
+        const e2 = easeOutCubic(seg(localShotT, 0.06, 0.44));
+        const e3 = easeOutCubic(seg(localShotT, 0.14, 0.54));
+
+        const innerX = rx + 26;
+        const innerW = rw - 52;
+
+        // Top editorial masthead
+        ctx.fillStyle = theme.accentPrimary;
+        ctx.font = `700 10.5px ${FONT_MONO}`;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.fillText('ARCHITECTURAL GYM ATLAS · STORYBOARD', innerX, ry + 26);
+
+        ctx.fillStyle = theme.railMuted;
+        ctx.font = `600 10px ${FONT_MONO}`;
+        ctx.fillText(`SCENE ${shot.id} / 06  ·  ${shot.sheet}`, innerX, ry + 48);
+
+        // Divider rule
+        ctx.fillStyle = theme.railBorder;
+        ctx.fillRect(innerX, ry + 72, innerW, 1);
+
+        // Kinetic Headline
+        ctx.save();
+        ctx.globalAlpha = e1;
+        ctx.fillStyle = theme.railInk;
+        const hSize = Math.round(clamp(rw * 0.072, 20, 30));
+        ctx.font = `700 ${hSize}px ${FONT_SANS}`;
+        const headLines = wrapLines(ctx, shot.headline, innerW);
+        let cursorY = ry + 94 + (1 - e1) * 10;
+        for (const ln of headLines) {
+          ctx.fillText(ln, innerX, cursorY);
+          cursorY += hSize * 1.18;
+        }
+        ctx.restore();
+
+        // Editorial Subcopy
+        ctx.save();
+        ctx.globalAlpha = e2;
+        ctx.fillStyle = theme.railMuted;
+        const bSize = Math.round(clamp(rw * 0.036, 12.5, 15));
+        ctx.font = `400 ${bSize}px ${FONT_SANS}`;
+        const bodyLines = wrapLines(ctx, shot.subcopy, innerW);
+        cursorY += 12 + (1 - e2) * 8;
+        for (const ln of bodyLines) {
+          ctx.fillText(ln, innerX, cursorY);
+          cursorY += bSize * 1.48;
+        }
+        ctx.restore();
+
+        // Structured Telemetry / Porting Data Card inside right rail
+        ctx.save();
+        ctx.globalAlpha = e3;
+        const cardY = Math.max(cursorY + 22, ry + rh * 0.54);
+        const cardH = 122;
+        ctx.fillStyle = theme.railCard;
+        roundRectPath(ctx, innerX, cardY, innerW, cardH, 4);
+        ctx.fill();
+        ctx.strokeStyle = theme.railBorder;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.fillStyle = theme.accentPrimary;
+        ctx.fillRect(innerX, cardY, 3.5, cardH);
+
+        ctx.fillStyle = theme.accentGold;
+        ctx.font = `700 9.5px ${FONT_MONO}`;
+        ctx.fillText(shot.metricLabel, innerX + 16, cardY + 16);
+
+        ctx.fillStyle = theme.railInk;
+        ctx.font = `700 15px ${FONT_MONO}`;
+        const mLines = wrapLines(ctx, shot.metricValue, innerW - 30);
+        let my = cardY + 38;
+        for (const ml of mLines) {
+          ctx.fillText(ml, innerX + 16, my);
+          my += 20;
+        }
+
+        ctx.fillStyle = theme.accentSecondary;
+        ctx.font = `600 10px ${FONT_MONO}`;
+        ctx.fillText(shot.accentTag, innerX + 16, cardY + cardH - 24);
+        ctx.restore();
+
+        // Bottom 6-shot index pips + timecode
+        const footY = ry + rh - 54;
+        ctx.fillStyle = theme.railBorder;
+        ctx.fillRect(innerX, footY, innerW, 1);
+
+        const pipW = (innerW - 25) / REEL_SHOTS.length;
+        for (let i = 0; i < REEL_SHOTS.length; i++) {
+          const s = REEL_SHOTS[i];
+          const px = innerX + i * (pipW + 5);
+          const py = footY + 14;
+          const active = t >= s.start && (t < s.end || i === REEL_SHOTS.length - 1);
+          const done = t >= s.end;
+          ctx.fillStyle = active ? theme.accentPrimary : done ? 'rgba(244,116,50,0.45)' : 'rgba(255,255,255,0.14)';
+          ctx.fillRect(px, py, pipW, 4);
+        }
+
+        ctx.fillStyle = theme.railMuted;
+        ctx.font = `600 10px ${FONT_MONO}`;
+        ctx.textAlign = 'left';
+        ctx.fillText(shot.gym, innerX, footY + 30);
+        ctx.textAlign = 'right';
+        ctx.fillText(`${t.toFixed(2)}s / 24.00s`, innerX + innerW, footY + 30);
+      }
+
+      // =========================================================================
+      // 6. MAIN RENDER PIPELINE & PUBLIC DETERMINISTIC API
+      // =========================================================================
+
+      const canvas = document.getElementById('reel-canvas');
+      const ctx = canvas.getContext('2d');
+
+      const params = new URLSearchParams(window.location.search);
+      const isRenderMode = params.get('render') === '1';
+      let currentVariant = DESIGN_THEMES[params.get('variant')] ? params.get('variant') : 'monograph';
+      let currentAspect = params.get('aspect') === '1:1' ? '1:1' : '16:9';
+      let logicalWidth = Number(params.get('width')) || (currentAspect === '1:1' ? 1080 : 1280);
+      let logicalHeight = Number(params.get('height')) || (currentAspect === '1:1' ? 1080 : 720);
+      let currentTime = 0;
+      let isPlaying = !isRenderMode;
+      let lastRafTimestamp = null;
+
+      if (isRenderMode) {
+        document.body.classList.add('render-mode');
+      }
+
+      function configureCanvasSize(w, h) {
+        logicalWidth = w;
+        logicalHeight = h;
+        const dpr = isRenderMode ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.round(w * dpr);
+        canvas.height = Math.round(h * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      function renderFrameToContext(targetCtx, W, H, seconds, variantId) {
+        const t = clamp(Number.isFinite(seconds) ? seconds : 0, 0, REEL_DURATION);
+        const theme = DESIGN_THEMES[variantId] || DESIGN_THEMES.monograph;
+        const shot = getShotAt(t);
+
+        targetCtx.save();
+        if (theme.layout === 'hud') {
+          drawTelemetryChrome(targetCtx, W, H, t, shot, theme);
+        } else if (theme.layout === 'split') {
+          drawEditorialChrome(targetCtx, W, H, t, shot, theme);
+        } else {
+          drawMonographChrome(targetCtx, W, H, t, shot, theme);
+        }
+        targetCtx.restore();
+      }
+
+      // UI Elements
+      const playBtn = document.getElementById('play-btn');
+      const scrubber = document.getElementById('scrubber');
+      const timecodeEl = document.getElementById('timecode');
+      const shotMarkersEl = document.getElementById('shot-markers');
+      const variantSwitcherEl = document.getElementById('variant-switcher');
+      const aspectSwitcherEl = document.getElementById('aspect-switcher');
+      const contactBtn = document.getElementById('contact-btn');
+
+      function updateUiState(t) {
+        if (isRenderMode) return;
+        scrubber.value = String(t);
+        const frameNum = String(Math.round(t * REEL_FPS)).padStart(4, '0');
+        timecodeEl.innerHTML = `${t.toFixed(2).padStart(5, '0')}s <span>/ 24.00s · f${frameNum}</span>`;
+
+        const activeShot = getShotAt(t);
+        const markerBtns = shotMarkersEl.querySelectorAll('.shot-marker-btn');
+        markerBtns.forEach((btn) => {
+          btn.classList.toggle('active', btn.dataset.shotId === activeShot.id);
+        });
+      }
+
+      function seek(seconds) {
+        currentTime = clamp(Number(seconds) || 0, 0, REEL_DURATION);
+        window.__reelTime = currentTime;
+        renderFrameToContext(ctx, logicalWidth, logicalHeight, currentTime, currentVariant);
+        updateUiState(currentTime);
+        return currentTime;
+      }
+
+      function setDesignVariant(id) {
+        if (!DESIGN_THEMES[id]) {
+          throw new Error(`Unknown design variant "${id}". Expected one of: monograph, telemetry, editorial`);
+        }
+        currentVariant = id;
+        window.__reelVariant = currentVariant;
+        if (!isRenderMode) {
+          variantSwitcherEl.querySelectorAll('button').forEach((btn) => {
+            btn.classList.toggle('active', btn.dataset.variant === id);
+          });
+        }
+        seek(currentTime);
+        return currentVariant;
+      }
+
+      function setAspect(aspect) {
+        currentAspect = aspect === '1:1' ? '1:1' : '16:9';
+        const w = currentAspect === '1:1' ? 1080 : 1280;
+        const h = currentAspect === '1:1' ? 1080 : 720;
+        configureCanvasSize(w, h);
+        if (!isRenderMode) {
+          aspectSwitcherEl.querySelectorAll('button').forEach((btn) => {
+            btn.classList.toggle('active', btn.dataset.aspect === currentAspect);
+          });
+        }
+        seek(currentTime);
+      }
+
+      // Deterministic 4×3 (12-frame) Contact Sheet Generator on an Offscreen Canvas
+      const CONTACT_TIMESTAMPS = [
+        0.15, 2.75, 4.45, 5.75,
+        7.55, 8.95, 10.95, 12.95,
+        14.75, 17.25, 20.45, 23.10,
+      ];
+
+      function captureContactSheet(options = {}) {
+        const cols = 4;
+        const rows = 3;
+        const tileW = options.tileWidth || 480;
+        const tileH = options.tileHeight || Math.round(tileW * (logicalHeight / logicalWidth));
+        const gap = 16;
+        const headerH = 66;
+        const labelH = 26;
+        const outerPad = 24;
+
+        const sheetW = outerPad * 2 + cols * tileW + (cols - 1) * gap;
+        const sheetH = outerPad * 2 + headerH + rows * (tileH + labelH) + (rows - 1) * gap;
+
+        const out = document.createElement('canvas');
+        out.width = sheetW;
+        out.height = sheetH;
+        const octx = out.getContext('2d');
+
+        const theme = DESIGN_THEMES[options.variant || currentVariant] || DESIGN_THEMES.monograph;
+        const variantId = theme.id;
+
+        // Contact sheet plate background
+        octx.fillStyle = '#10141B';
+        octx.fillRect(0, 0, sheetW, sheetH);
+
+        // Header metadata bar
+        octx.fillStyle = '#F4F2EC';
+        octx.font = `700 20px ${FONT_SANS}`;
+        octx.textAlign = 'left';
+        octx.textBaseline = 'top';
+        octx.fillText('ARCHITECTURAL GYM ATLAS — 4×3 CONTACT SHEET', outerPad, outerPad);
+
+        octx.fillStyle = '#9BA6B4';
+        octx.font = `600 12.5px ${FONT_MONO}`;
+        octx.fillText(
+          `TREATMENT: ${theme.name.toUpperCase()}   ·   24.00s @ 60FPS   ·   GYMSPEC 0.1-BETA`,
+          outerPad,
+          outerPad + 30
+        );
+
+        octx.fillStyle = '#FFCF67';
+        octx.textAlign = 'right';
+        octx.fillText('DETERMINISTIC window.seek(t)', sheetW - outerPad, outerPad + 8);
+
+        // Render tile buffer at native logical size for identical pixel layout
+        const tileCanvas = document.createElement('canvas');
+        tileCanvas.width = logicalWidth;
+        tileCanvas.height = logicalHeight;
+        const tctx = tileCanvas.getContext('2d');
+
+        for (let idx = 0; idx < CONTACT_TIMESTAMPS.length; idx++) {
+          const ts = CONTACT_TIMESTAMPS[idx];
+          const shot = getShotAt(ts);
+          const col = idx % cols;
+          const row = Math.floor(idx / cols);
+          const dx = outerPad + col * (tileW + gap);
+          const dy = outerPad + headerH + row * (tileH + labelH + gap);
+
+          renderFrameToContext(tctx, logicalWidth, logicalHeight, ts, variantId);
+          octx.drawImage(tileCanvas, 0, 0, logicalWidth, logicalHeight, dx, dy, tileW, tileH);
+
+          // Crisp tile border
+          octx.strokeStyle = 'rgba(255,255,255,0.18)';
+          octx.lineWidth = 1;
+          octx.strokeRect(dx, dy, tileW, tileH);
+
+          // Caption strip
+          octx.fillStyle = '#181E27';
+          octx.fillRect(dx, dy + tileH, tileW, labelH);
+          octx.fillStyle = '#FFCF67';
+          octx.font = `700 11px ${FONT_MONO}`;
+          octx.textAlign = 'left';
+          octx.textBaseline = 'middle';
+          octx.fillText(`${shot.code.toUpperCase()} · t=${ts.toFixed(2)}s`, dx + 8, dy + tileH + labelH * 0.5);
+
+          octx.fillStyle = '#9BA6B4';
+          octx.font = `500 10.5px ${FONT_MONO}`;
+          octx.textAlign = 'right';
+          octx.fillText(shot.floor, dx + tileW - 8, dy + tileH + labelH * 0.5);
+        }
+
+        return out;
+      }
+
+      // Expose Deterministic Public Hooks on window
+      window.REEL_DURATION = REEL_DURATION;
+      window.REEL_FPS = REEL_FPS;
+      window.REEL_SHOTS = REEL_SHOTS;
+      window.DESIGN_VARIANTS = Object.keys(DESIGN_THEMES);
+      window.setDesignVariant = setDesignVariant;
+      window.seek = seek;
+      window.captureContactSheet = captureContactSheet;
+
+      // =========================================================================
+      // 7. INTERACTIVE PLAYER WIRING (DISABLED AUTOMATICALLY IN ?render=1 MODE)
+      // =========================================================================
+
+      if (!isRenderMode) {
+        // Build shot markers
+        REEL_SHOTS.forEach((shot) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'shot-marker-btn';
+          btn.dataset.shotId = shot.id;
+          btn.textContent = shot.code;
+          btn.style.left = `${(shot.start / REEL_DURATION) * 100}%`;
+          btn.style.width = `${((shot.end - shot.start) / REEL_DURATION) * 100}%`;
+          btn.title = `${shot.code} (${shot.start.toFixed(1)}s – ${shot.end.toFixed(1)}s)`;
+          btn.addEventListener('click', () => {
+            seek(shot.start);
+          });
+          shotMarkersEl.appendChild(btn);
+        });
+
+        playBtn.addEventListener('click', () => {
+          isPlaying = !isPlaying;
+          playBtn.textContent = isPlaying ? 'Pause' : 'Play';
+          lastRafTimestamp = null;
+        });
+
+        scrubber.addEventListener('input', () => {
+          isPlaying = false;
+          playBtn.textContent = 'Play';
+          seek(parseFloat(scrubber.value));
+        });
+
+        variantSwitcherEl.addEventListener('click', (e) => {
+          const btn = e.target.closest('button[data-variant]');
+          if (btn) setDesignVariant(btn.dataset.variant);
+        });
+
+        aspectSwitcherEl.addEventListener('click', (e) => {
+          const btn = e.target.closest('button[data-aspect]');
+          if (btn) setAspect(btn.dataset.aspect);
+        });
+
+        contactBtn.addEventListener('click', () => {
+          const sheetCanvas = captureContactSheet();
+          const a = document.createElement('a');
+          a.href = sheetCanvas.toDataURL('image/png');
+          a.download = `architectural-gym-atlas-${currentVariant}-contact-sheet.png`;
+          a.click();
+        });
+
+        window.addEventListener('keydown', (e) => {
+          if (e.target && ['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return;
+          if (e.code === 'Space') {
+            e.preventDefault();
+            isPlaying = !isPlaying;
+            playBtn.textContent = isPlaying ? 'Pause' : 'Play';
+            lastRafTimestamp = null;
+          } else if (e.key === '1') {
+            setDesignVariant('monograph');
+          } else if (e.key === '2') {
+            setDesignVariant('telemetry');
+          } else if (e.key === '3') {
+            setDesignVariant('editorial');
+          } else if (e.key === 'ArrowRight') {
+            isPlaying = false;
+            playBtn.textContent = 'Play';
+            seek(currentTime + (e.shiftKey ? 1.0 : 1 / REEL_FPS));
+          } else if (e.key === 'ArrowLeft') {
+            isPlaying = false;
+            playBtn.textContent = 'Play';
+            seek(currentTime - (e.shiftKey ? 1.0 : 1 / REEL_FPS));
+          }
+        });
+
+        function rafLoop(ts) {
+          if (isPlaying) {
+            if (lastRafTimestamp !== null) {
+              const dt = Math.min(0.05, (ts - lastRafTimestamp) / 1000);
+              let nextT = currentTime + dt;
+              if (nextT >= REEL_DURATION) nextT = nextT % REEL_DURATION;
+              seek(nextT);
+            }
+            lastRafTimestamp = ts;
+          } else {
+            lastRafTimestamp = null;
+          }
+          window.requestAnimationFrame(rafLoop);
+        }
+
+        window.requestAnimationFrame(rafLoop);
+      }
+
+      // Initialize canvas & render deterministic Frame 0 immediately
+      configureCanvasSize(logicalWidth, logicalHeight);
+      setDesignVariant(currentVariant);
+      seek(0);
+    })();
+  </script>
+</body>
+</html>
