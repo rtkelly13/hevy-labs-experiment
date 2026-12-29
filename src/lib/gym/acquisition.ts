@@ -1,6 +1,6 @@
 import type { HevyExerciseTemplate, HevyWorkout } from '@/lib/hevy/types';
 import { FLOOR_BY_KIND, STATION_BY_KIND } from './catalog';
-import { solveGymLayoutFromWorkouts } from './layoutSolver';
+import { analyzeWorkoutEquipmentDemand, solveGymLayoutFromWorkouts } from './layoutSolver';
 import { projectWorkoutsOntoGym } from './mapper';
 import {
   DEFAULT_GYM_THEME,
@@ -18,6 +18,9 @@ import {
   type GymStation,
   type GymTheme,
   type GymWallSegment,
+  type StationKind,
+  type StationRotation,
+  type StationVariant,
   type SurroundingStyle,
 } from './schema';
 
@@ -1730,5 +1733,1812 @@ export function computeAcquisitionReadiness(
     unmappedCount,
     checks,
     microContributions,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Brand Archetype Priors, Location/Satellite Seeding & Web Mercator Tile Math
+// ---------------------------------------------------------------------------
+
+export type BrandArchetypeId =
+  | 'leisure_club_pool'
+  | 'budget_24_7'
+  | 'strength_warehouse'
+  | 'boutique_studio'
+  | 'hotel_compact';
+
+export interface BrandArchetypeDefinition {
+  id: BrandArchetypeId;
+  label: string;
+  exampleChains: string;
+  summary: string;
+  defaultFloors: 1 | 2 | 3;
+  defaultWidthMeters: number;
+  defaultDepthMeters: number;
+  defaultGridWidth: number;
+  defaultGridHeight: number;
+  defaultSurroundings: SurroundingStyle;
+  defaultTheme: GymTheme;
+  amenities: readonly string[];
+}
+
+export const BRAND_ARCHETYPES: readonly BrandArchetypeDefinition[] = [
+  {
+    id: 'leisure_club_pool',
+    label: 'Leisure Club w/ Pool',
+    exampleChains: 'David Lloyd / Virgin Active',
+    summary:
+      '3-floor full-service club: B1 25m lap pool, cedar sauna & showers; GF reception, turnstiles & strength hall; L1 cardio mezzanine.',
+    defaultFloors: 3,
+    defaultWidthMeters: 22.4,
+    defaultDepthMeters: 16.8,
+    defaultGridWidth: 16,
+    defaultGridHeight: 12,
+    defaultSurroundings: 'suburban_garden',
+    defaultTheme: {
+      wallStyle: 'plaster',
+      lighting: 'day',
+      accent: 'emerald',
+      surroundings: 'suburban_garden',
+    },
+    amenities: [
+      '25m Lap Pool',
+      'Cedar Sauna',
+      'Rain Showers & Lockers',
+      'Reception & Turnstiles',
+      'Espresso Bar',
+      'Cardio Mezzanine',
+    ],
+  },
+  {
+    id: 'budget_24_7',
+    label: '24/7 Chain',
+    exampleChains: 'PureGym / Planet Fitness',
+    summary:
+      '2-floor high-throughput club: GF PIN entry pods, sprint turf strip & free-weights wall; L1 cardio bank & cable/pin-loaded hall.',
+    defaultFloors: 2,
+    defaultWidthMeters: 21.0,
+    defaultDepthMeters: 15.4,
+    defaultGridWidth: 15,
+    defaultGridHeight: 11,
+    defaultSurroundings: 'retail_carpark',
+    defaultTheme: {
+      wallStyle: 'concrete',
+      lighting: 'night',
+      accent: 'cobalt',
+      surroundings: 'retail_carpark',
+    },
+    amenities: [
+      '24/7 PIN Entry Pods',
+      'Sprint Turf Strip',
+      'Free-Weights Wall',
+      'Cardio Bank',
+      'Day Lockers',
+    ],
+  },
+  {
+    id: 'strength_warehouse',
+    label: 'Strength Warehouse',
+    exampleChains: 'Strength Warehouse',
+    summary:
+      'Single-floor industrial barbell hall with competition power racks, deadlift stages, calibrated plates & strongman turf lane.',
+    defaultFloors: 1,
+    defaultWidthMeters: 22.4,
+    defaultDepthMeters: 14.0,
+    defaultGridWidth: 16,
+    defaultGridHeight: 10,
+    defaultSurroundings: 'industrial_yard',
+    defaultTheme: {
+      wallStyle: 'brick',
+      lighting: 'golden',
+      accent: 'crimson',
+      surroundings: 'industrial_yard',
+    },
+    amenities: [
+      'Competition Power Racks',
+      'Deadlift Stages',
+      'Strongman Turf Lane',
+      'Calibrated Plates',
+      'Warehouse Check-In',
+    ],
+  },
+  {
+    id: 'boutique_studio',
+    label: 'Boutique Studio',
+    exampleChains: 'Boutique Studio',
+    summary:
+      'Single-floor wood-panel kettlebell & erg studio with functional turf mats, espresso recovery lounge & curated lighting.',
+    defaultFloors: 1,
+    defaultWidthMeters: 16.8,
+    defaultDepthMeters: 12.6,
+    defaultGridWidth: 12,
+    defaultGridHeight: 9,
+    defaultSurroundings: 'city_street',
+    defaultTheme: {
+      wallStyle: 'wood_panel',
+      lighting: 'morning',
+      accent: 'amber',
+      surroundings: 'city_street',
+    },
+    amenities: [
+      'Wood-Panel Studio',
+      'Kettlebell & Erg Floor',
+      'Espresso Recovery Bar',
+      'Towel Service',
+    ],
+  },
+  {
+    id: 'hotel_compact',
+    label: 'Hotel Compact',
+    exampleChains: 'Hotel Compact',
+    summary:
+      'Single-floor compact hospitality fitness room: cardio alcove, dumbbell rack, incline bench, dual cable tower & chilled water.',
+    defaultFloors: 1,
+    defaultWidthMeters: 12.6,
+    defaultDepthMeters: 11.2,
+    defaultGridWidth: 9,
+    defaultGridHeight: 8,
+    defaultSurroundings: 'city_street',
+    defaultTheme: {
+      wallStyle: 'slate',
+      lighting: 'day',
+      accent: 'monochrome',
+      surroundings: 'city_street',
+    },
+    amenities: [
+      'Keycard Access',
+      'Cardio Alcove',
+      'Compact Free Weights',
+      'Dual Cable Tower',
+      'Chilled Hydration',
+    ],
+  },
+];
+
+export const BRAND_ARCHETYPE_BY_ID: Record<BrandArchetypeId, BrandArchetypeDefinition> =
+  Object.fromEntries(BRAND_ARCHETYPES.map((arch) => [arch.id, arch])) as Record<
+    BrandArchetypeId,
+    BrandArchetypeDefinition
+  >;
+
+export interface SeedGymFromLocationAndBrandInput {
+  name?: string;
+  city?: string;
+  country?: string;
+  lat: number;
+  lng: number;
+  archetype: BrandArchetypeId;
+  footprint?: unknown;
+  workouts?: readonly HevyWorkout[];
+  templates?: readonly HevyExerciseTemplate[];
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+const ARCHETYPE_CARDIO_KINDS = new Set<StationKind>([
+  'treadmill',
+  'rowing_machine',
+  'bike_erg',
+  'ski_erg',
+]);
+
+const ARCHETYPE_ACCESSORY_KINDS = new Set<StationKind>([
+  'cable_tower',
+  'cable_crossover',
+  'lat_pulldown',
+  'preacher_curl',
+  'ab_mat',
+]);
+
+interface FootprintRaster {
+  inside: boolean[][];
+  gridWidth: number;
+  gridHeight: number;
+  widthMeters: number;
+  depthMeters: number;
+  areaSqm: number;
+  fromPolygon: boolean;
+  properties: Record<string, unknown>;
+}
+
+function rasterizeOptionalFootprint(
+  footprint: unknown,
+  arch: BrandArchetypeDefinition,
+): FootprintRaster {
+  if (footprint !== undefined && footprint !== null) {
+    const { data, errors } = extractFootprintInput(footprint);
+    if (data && errors.length === 0) {
+      const uniqueOuter = stripClosingVertex(data.outerRing);
+      if (uniqueOuter.length >= 3) {
+        const centroid = computeGeoCentroid(data.outerRing);
+        const rawOuterMeters = projectToLocalMeters(data.outerRing, centroid);
+        const rawHolesMeters = data.holeRings.map((hole) =>
+          projectToLocalMeters(hole, centroid),
+        );
+        const areaSqm = computeLocalPolygonArea(rawOuterMeters);
+
+        if (areaSqm >= 4) {
+          const principalAngleRad = findPrincipalAxisAngle(rawOuterMeters);
+          const rotatedOuter = rawOuterMeters.map((pt) =>
+            rotatePoint(pt, -principalAngleRad),
+          );
+          const rotatedHoles = rawHolesMeters.map((hole) =>
+            hole.map((pt) => rotatePoint(pt, -principalAngleRad)),
+          );
+
+          let minX = Number.POSITIVE_INFINITY;
+          let maxX = Number.NEGATIVE_INFINITY;
+          let minY = Number.POSITIVE_INFINITY;
+          let maxY = Number.NEGATIVE_INFINITY;
+          for (const pt of rotatedOuter) {
+            if (pt.x < minX) minX = pt.x;
+            if (pt.x > maxX) maxX = pt.x;
+            if (pt.y < minY) minY = pt.y;
+            if (pt.y > maxY) maxY = pt.y;
+          }
+
+          const bboxWidth = Math.max(1, maxX - minX);
+          const bboxDepth = Math.max(1, maxY - minY);
+          const longestDim = Math.max(bboxWidth, bboxDepth);
+          let effectiveTileSize = DEFAULT_TILE_SIZE_METERS;
+          if (longestDim / effectiveTileSize > MAX_GRID_DIM) {
+            effectiveTileSize = longestDim / MAX_GRID_DIM;
+          } else if (longestDim / effectiveTileSize < MIN_GRID_DIM) {
+            effectiveTileSize = longestDim / MIN_GRID_DIM;
+          }
+
+          const gridWidth = Math.max(
+            MIN_GRID_DIM,
+            Math.min(MAX_GRID_DIM, Math.round(bboxWidth / effectiveTileSize)),
+          );
+          const gridHeight = Math.max(
+            MIN_GRID_DIM,
+            Math.min(MAX_GRID_DIM, Math.round(bboxDepth / effectiveTileSize)),
+          );
+
+          const inside: boolean[][] = [];
+          let interiorCount = 0;
+          for (let gy = 0; gy < gridHeight; gy++) {
+            const row: boolean[] = [];
+            const py = minY + ((gy + 0.5) / gridHeight) * bboxDepth;
+            for (let gx = 0; gx < gridWidth; gx++) {
+              const px = minX + ((gx + 0.5) / gridWidth) * bboxWidth;
+              let cellInside = pointInLocalPolygon(px, py, rotatedOuter);
+              if (cellInside) {
+                for (const hole of rotatedHoles) {
+                  if (pointInLocalPolygon(px, py, hole)) {
+                    cellInside = false;
+                    break;
+                  }
+                }
+              }
+              row.push(cellInside);
+              if (cellInside) interiorCount += 1;
+            }
+            inside.push(row);
+          }
+
+          if (interiorCount === 0) {
+            for (let gy = 0; gy < gridHeight; gy++) {
+              for (let gx = 0; gx < gridWidth; gx++) {
+                inside[gy][gx] = true;
+              }
+            }
+          }
+
+          return {
+            inside,
+            gridWidth,
+            gridHeight,
+            widthMeters: roundTo(bboxWidth, 1),
+            depthMeters: roundTo(bboxDepth, 1),
+            areaSqm: roundTo(areaSqm, 1),
+            fromPolygon: true,
+            properties: data.properties,
+          };
+        }
+      }
+    }
+  }
+
+  const gridWidth = arch.defaultGridWidth;
+  const gridHeight = arch.defaultGridHeight;
+  const inside = Array.from({ length: gridHeight }, () =>
+    new Array<boolean>(gridWidth).fill(true),
+  );
+
+  return {
+    inside,
+    gridWidth,
+    gridHeight,
+    widthMeters: arch.defaultWidthMeters,
+    depthMeters: arch.defaultDepthMeters,
+    areaSqm: roundTo(arch.defaultWidthMeters * arch.defaultDepthMeters, 1),
+    fromPolygon: false,
+    properties: {},
+  };
+}
+
+interface RectBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+function paintFloorRectToMap(
+  tileMap: Map<string, FloorKind>,
+  inside: readonly (readonly boolean[])[],
+  gridWidth: number,
+  gridHeight: number,
+  rect: RectBounds,
+  kind: FloorKind,
+): void {
+  const xStart = Math.max(0, rect.x);
+  const yStart = Math.max(0, rect.y);
+  const xEnd = Math.min(gridWidth - 1, rect.x + rect.width - 1);
+  const yEnd = Math.min(gridHeight - 1, rect.y + rect.height - 1);
+
+  for (let y = yStart; y <= yEnd; y++) {
+    for (let x = xStart; x <= xEnd; x++) {
+      if (inside[y][x]) {
+        tileMap.set(`${x},${y}`, kind);
+      }
+    }
+  }
+}
+
+function finalizeFloorTiles(
+  tileMap: ReadonlyMap<string, FloorKind>,
+  inside: readonly (readonly boolean[])[],
+  gridWidth: number,
+  gridHeight: number,
+  defaultFloor: FloorKind,
+): GymFloorTile[] {
+  const tiles: GymFloorTile[] = [];
+  for (let y = 0; y < gridHeight; y++) {
+    for (let x = 0; x < gridWidth; x++) {
+      if (!inside[y][x]) {
+        tiles.push({ x, y, kind: 'void' });
+        continue;
+      }
+      const override = tileMap.get(`${x},${y}`);
+      if (override && override !== defaultFloor) {
+        tiles.push({ x, y, kind: override });
+      }
+    }
+  }
+  return tiles;
+}
+
+function pushRoomSafe(
+  rooms: GymRoom[],
+  room: GymRoom,
+  gridWidth: number,
+  gridHeight: number,
+): void {
+  const x = Math.max(0, Math.min(gridWidth - 1, Math.floor(room.x)));
+  const y = Math.max(0, Math.min(gridHeight - 1, Math.floor(room.y)));
+  const width = Math.max(1, Math.min(gridWidth - x, Math.floor(room.width)));
+  const height = Math.max(1, Math.min(gridHeight - y, Math.floor(room.height)));
+  rooms.push({ ...room, x, y, width, height });
+}
+
+function pushWallSafe(
+  walls: GymWallSegment[],
+  wall: GymWallSegment,
+  gridWidth: number,
+  gridHeight: number,
+): void {
+  const x1 = Math.max(0, Math.min(gridWidth, Math.round(wall.x1)));
+  const y1 = Math.max(0, Math.min(gridHeight, Math.round(wall.y1)));
+  const x2 = Math.max(0, Math.min(gridWidth, Math.round(wall.x2)));
+  const y2 = Math.max(0, Math.min(gridHeight, Math.round(wall.y2)));
+  if (x1 === x2 && y1 === y2) return;
+  walls.push({ ...wall, x1, y1, x2, y2 });
+}
+
+function pushDoorSafe(
+  doors: GymDoor[],
+  door: GymDoor,
+  gridWidth: number,
+  gridHeight: number,
+): void {
+  if (door.orientation === 'h') {
+    const x = Math.max(0, Math.min(gridWidth - 1, Math.floor(door.x)));
+    const y = Math.max(0, Math.min(gridHeight, Math.floor(door.y)));
+    doors.push({ ...door, x, y });
+  } else {
+    const x = Math.max(0, Math.min(gridWidth, Math.floor(door.x)));
+    const y = Math.max(0, Math.min(gridHeight - 1, Math.floor(door.y)));
+    doors.push({ ...door, x, y });
+  }
+}
+
+function collectFreeSlots(
+  inside: readonly (readonly boolean[])[],
+  gridWidth: number,
+  gridHeight: number,
+  occupied: ReadonlySet<string>,
+  forbiddenFloors: ReadonlySet<string>,
+  preferredRect?: RectBounds,
+): Array<{ x: number; y: number }> {
+  const inRectSpaced: Array<{ x: number; y: number }> = [];
+  const inRectOther: Array<{ x: number; y: number }> = [];
+  const elsewhereSpaced: Array<{ x: number; y: number }> = [];
+  const elsewhereOther: Array<{ x: number; y: number }> = [];
+
+  for (let y = 0; y < gridHeight; y++) {
+    for (let x = 0; x < gridWidth; x++) {
+      if (!inside[y][x]) continue;
+      const key = `${x},${y}`;
+      if (occupied.has(key) || forbiddenFloors.has(key)) continue;
+
+      const isSpaced = x % 2 === 1 && y % 2 === 1;
+      const inRect =
+        preferredRect !== undefined &&
+        x >= preferredRect.x &&
+        x < preferredRect.x + preferredRect.width &&
+        y >= preferredRect.y &&
+        y < preferredRect.y + preferredRect.height;
+
+      if (inRect) {
+        if (isSpaced) inRectSpaced.push({ x, y });
+        else inRectOther.push({ x, y });
+      } else {
+        if (isSpaced) elsewhereSpaced.push({ x, y });
+        else elsewhereOther.push({ x, y });
+      }
+    }
+  }
+
+  return [...inRectSpaced, ...inRectOther, ...elsewhereSpaced, ...elsewhereOther];
+}
+
+function brandVariantForStation(
+  archetype: BrandArchetypeId,
+  kind: StationKind,
+): StationVariant {
+  if (kind === 'lap_pool' || kind === 'shower_stall') return 'boutique_teal';
+  if (kind === 'sauna_bench' || kind === 'changing_bench' || kind === 'espresso_bar') {
+    return 'wood_craft';
+  }
+  switch (archetype) {
+    case 'leisure_club_pool':
+      return ARCHETYPE_CARDIO_KINDS.has(kind) ? 'stealth_black' : 'pro_steel';
+    case 'budget_24_7':
+      return 'pro_steel';
+    case 'strength_warehouse':
+      return 'standard';
+    case 'boutique_studio':
+      return kind === 'front_desk' ? 'wood_craft' : 'boutique_teal';
+    case 'hotel_compact':
+      return 'stealth_black';
+  }
+}
+
+function mergeBrandAndWorkoutKinds(
+  baseline: readonly StationKind[],
+  demanded: readonly StationKind[],
+  maxTotal: number,
+): StationKind[] {
+  const result: StationKind[] = [...baseline];
+  const counts = new Map<StationKind, number>();
+  for (const kind of result) {
+    counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  }
+
+  for (const kind of demanded) {
+    if (result.length >= maxTotal) break;
+    const existing = counts.get(kind) ?? 0;
+    if (existing === 0) {
+      result.push(kind);
+      counts.set(kind, 1);
+    }
+  }
+
+  return result.slice(0, maxTotal);
+}
+
+export function seedGymFromLocationAndBrand(
+  input: SeedGymFromLocationAndBrandInput,
+): GymSpec {
+  const arch = BRAND_ARCHETYPE_BY_ID[input.archetype];
+  const safeLat = Number.isFinite(input.lat)
+    ? roundTo(Math.max(-90, Math.min(90, input.lat)), 6)
+    : 51.5155;
+  const safeLng = Number.isFinite(input.lng)
+    ? roundTo(Math.max(-180, Math.min(180, input.lng)), 6)
+    : -0.0922;
+
+  const raster = rasterizeOptionalFootprint(input.footprint, arch);
+  const { inside, gridWidth, gridHeight } = raster;
+  const inferredLocation = inferCityFromCoordinates(safeLat, safeLng);
+  const city =
+    input.city?.trim() ||
+    readStringProp(raster.properties, ['addr:city', 'city', 'town']) ||
+    inferredLocation.city;
+  const country =
+    input.country?.trim() ||
+    readStringProp(raster.properties, ['addr:country', 'country']) ||
+    inferredLocation.country;
+
+  const name =
+    input.name?.trim() ||
+    readStringProp(raster.properties, ['name', 'official_name']) ||
+    `${city} ${arch.label}`;
+  const id = `seed-${input.archetype.replace(/_/g, '-')}-${slugify(name)}`;
+  const idPrefix = slugify(id).slice(0, 14);
+
+  const workouts = input.workouts ?? [];
+  const templates = input.templates ?? [];
+  const demandReport =
+    workouts.length > 0 ? analyzeWorkoutEquipmentDemand(workouts, templates) : null;
+  const demandedKinds = demandReport ? demandReport.demands.map((d) => d.kind) : [];
+  const demandedCardio = demandedKinds.filter(
+    (k) => ARCHETYPE_CARDIO_KINDS.has(k) || k === 'ab_mat',
+  );
+  const demandedStrength = demandedKinds.filter(
+    (k) => !ARCHETYPE_CARDIO_KINDS.has(k) && k !== 'lap_pool',
+  );
+  const demandedAccessory = demandedStrength.filter((k) =>
+    ARCHETYPE_ACCESSORY_KINDS.has(k),
+  );
+
+  const mainRect = findLargestInteriorRect(inside, gridWidth, gridHeight);
+
+  // Choose shared vertical-core anchors guaranteed inside the footprint for multi-floor brands.
+  const stairAnchor = {
+    x: mainRect.x + mainRect.width - 1,
+    y: mainRect.y + mainRect.height - 1,
+  };
+  const liftAnchor =
+    mainRect.width >= 6
+      ? {
+          x: Math.max(mainRect.x, stairAnchor.x - 2),
+          y: stairAnchor.y,
+        }
+      : null;
+
+  const seenStationIds = new Set<string>();
+  const createStationPlacer = (
+    levelId: string,
+    occupied: Set<string>,
+    forbiddenFloors: Set<string>,
+  ) => {
+    const kindCounters = new Map<StationKind, number>();
+    const stations: GymStation[] = [];
+
+    const nextId = (kind: StationKind): { id: string; num: number } => {
+      let num = (kindCounters.get(kind) ?? 0) + 1;
+      let candidateId = `${idPrefix}-${levelId}-${kind.replace(/_/g, '-')}-${num}`;
+      while (seenStationIds.has(candidateId)) {
+        num += 1;
+        candidateId = `${idPrefix}-${levelId}-${kind.replace(/_/g, '-')}-${num}`;
+      }
+      kindCounters.set(kind, num);
+      seenStationIds.add(candidateId);
+      return { id: candidateId, num };
+    };
+
+    const placeAt = (
+      kind: StationKind,
+      x: number,
+      y: number,
+      rotation: StationRotation = 0,
+      customLabel?: string,
+      allowForbiddenFloor = false,
+    ): boolean => {
+      if (x < 0 || x >= gridWidth || y < 0 || y >= gridHeight) return false;
+      if (!inside[y][x]) return false;
+      const key = `${x},${y}`;
+      if (occupied.has(key)) return false;
+      if (!allowForbiddenFloor && forbiddenFloors.has(key)) return false;
+
+      occupied.add(key);
+      const { id: stId, num } = nextId(kind);
+      const def = STATION_BY_KIND[kind];
+      stations.push({
+        id: stId,
+        kind,
+        x,
+        y,
+        rotation,
+        label: customLabel ?? (num > 1 ? `${def.name} #${num}` : def.name),
+        variant: brandVariantForStation(input.archetype, kind),
+      });
+      return true;
+    };
+
+    const placeInRect = (
+      kind: StationKind,
+      rect: RectBounds | undefined,
+      rotation: StationRotation = 0,
+      customLabel?: string,
+    ): boolean => {
+      const slots = collectFreeSlots(
+        inside,
+        gridWidth,
+        gridHeight,
+        occupied,
+        forbiddenFloors,
+        rect,
+      );
+      if (slots.length === 0) return false;
+      const chosen = slots[0];
+      return placeAt(kind, chosen.x, chosen.y, rotation, customLabel);
+    };
+
+    return { stations, placeAt, placeInRect };
+  };
+
+  const reserveEntryClearance = (
+    occupied: Set<string>,
+    entranceDoor: GymDoor | null,
+  ) => {
+    if (!entranceDoor) return;
+    if (entranceDoor.orientation === 'h') {
+      const entryY = Math.min(gridHeight - 1, Math.max(0, entranceDoor.y - 1));
+      occupied.add(`${entranceDoor.x},${entryY}`);
+    } else {
+      const entryX = Math.min(gridWidth - 1, Math.max(0, entranceDoor.x - 1));
+      occupied.add(`${entryX},${entranceDoor.y}`);
+    }
+  };
+
+  const buildMultiFloorConnectors = (
+    levelId: string,
+    connectsLevels: string[],
+    includeLift: boolean,
+    occupied: Set<string>,
+  ): GymLevelConnector[] => {
+    const connectors: GymLevelConnector[] = [
+      {
+        id: `${levelId}-stairs`,
+        kind: 'stairs',
+        x: stairAnchor.x,
+        y: stairAnchor.y,
+        connectsLevels,
+        label: 'Main Stair Core',
+      },
+    ];
+    occupied.add(`${stairAnchor.x},${stairAnchor.y}`);
+
+    if (includeLift && liftAnchor) {
+      connectors.push({
+        id: `${levelId}-lift`,
+        kind: 'elevator',
+        x: liftAnchor.x,
+        y: liftAnchor.y,
+        connectsLevels,
+        label: 'Club Lift',
+      });
+      occupied.add(`${liftAnchor.x},${liftAnchor.y}`);
+    }
+
+    return connectors;
+  };
+
+  const levels: GymLevel[] = [];
+
+  if (input.archetype === 'leisure_club_pool') {
+    // B1: 25m Lap Pool + Cedar Sauna + Showers + Changing Lockers
+    {
+      const { walls, entranceDoor } = buildMergedPerimeterWalls(
+        inside,
+        gridWidth,
+        gridHeight,
+        'b1',
+      );
+      const doors: GymDoor[] = [];
+      const occupied = new Set<string>();
+      const forbiddenFloors = new Set<string>();
+      const tileMap = new Map<string, FloorKind>();
+      const connectors = buildMultiFloorConnectors('b1', ['gf'], true, occupied);
+
+      const poolW = Math.max(4, Math.floor(mainRect.width * 0.6));
+      const poolH = Math.max(4, Math.floor(mainRect.height * 0.62));
+      const rightW = Math.max(1, mainRect.width - poolW);
+      const saunaH = Math.max(2, Math.floor(poolH * 0.55));
+      const showerH = Math.max(1, poolH - saunaH);
+      const changingH = Math.max(2, mainRect.height - poolH);
+
+      const poolRect: RectBounds = {
+        x: mainRect.x,
+        y: mainRect.y,
+        width: poolW,
+        height: poolH,
+      };
+      const saunaRect: RectBounds = {
+        x: mainRect.x + poolW,
+        y: mainRect.y,
+        width: rightW,
+        height: saunaH,
+      };
+      const showerRect: RectBounds = {
+        x: mainRect.x + poolW,
+        y: mainRect.y + saunaH,
+        width: rightW,
+        height: showerH,
+      };
+      const changingRect: RectBounds = {
+        x: mainRect.x,
+        y: mainRect.y + poolH,
+        width: mainRect.width,
+        height: changingH,
+      };
+
+      // Water basin inset by 1 tile from pool deck when space permits.
+      const waterX = poolRect.width >= 4 ? poolRect.x + 1 : poolRect.x;
+      const waterY = poolRect.height >= 4 ? poolRect.y + 1 : poolRect.y;
+      const waterW = Math.max(2, poolRect.width - 2);
+      const waterH = Math.max(2, poolRect.height - 2);
+      paintFloorRectToMap(
+        tileMap,
+        inside,
+        gridWidth,
+        gridHeight,
+        { x: waterX, y: waterY, width: waterW, height: waterH },
+        'pool_water',
+      );
+      for (let y = waterY; y < waterY + waterH; y++) {
+        for (let x = waterX; x < waterX + waterW; x++) {
+          forbiddenFloors.add(`${x},${y}`);
+        }
+      }
+
+      paintFloorRectToMap(tileMap, inside, gridWidth, gridHeight, saunaRect, 'sauna_wood');
+      paintFloorRectToMap(tileMap, inside, gridWidth, gridHeight, showerRect, 'wet_tile');
+      paintFloorRectToMap(tileMap, inside, gridWidth, gridHeight, changingRect, 'tile');
+
+      const rooms: GymRoom[] = [];
+      pushRoomSafe(
+        rooms,
+        { id: 'b1-pool', name: '25m Lap Pool', kind: 'pool', ...poolRect },
+        gridWidth,
+        gridHeight,
+      );
+      pushRoomSafe(
+        rooms,
+        { id: 'b1-sauna', name: 'Cedar Sauna', kind: 'sauna', ...saunaRect },
+        gridWidth,
+        gridHeight,
+      );
+      pushRoomSafe(
+        rooms,
+        { id: 'b1-showers', name: 'Shower Suite', kind: 'showers', ...showerRect },
+        gridWidth,
+        gridHeight,
+      );
+      pushRoomSafe(
+        rooms,
+        { id: 'b1-changing', name: 'Changing & Lockers', kind: 'changing', ...changingRect },
+        gridWidth,
+        gridHeight,
+      );
+
+      pushWallSafe(
+        walls,
+        {
+          id: 'b1-wet-split',
+          x1: mainRect.x + poolW,
+          y1: mainRect.y,
+          x2: mainRect.x + poolW,
+          y2: mainRect.y + poolH,
+          kind: 'wet',
+        },
+        gridWidth,
+        gridHeight,
+      );
+      pushWallSafe(
+        walls,
+        {
+          id: 'b1-pool-glass',
+          x1: mainRect.x,
+          y1: mainRect.y + poolH,
+          x2: mainRect.x + mainRect.width,
+          y2: mainRect.y + poolH,
+          kind: 'glass',
+        },
+        gridWidth,
+        gridHeight,
+      );
+      pushWallSafe(
+        walls,
+        {
+          id: 'b1-sauna-wall',
+          x1: mainRect.x + poolW,
+          y1: mainRect.y + saunaH,
+          x2: mainRect.x + mainRect.width,
+          y2: mainRect.y + saunaH,
+          kind: 'wet',
+        },
+        gridWidth,
+        gridHeight,
+      );
+
+      pushDoorSafe(
+        doors,
+        {
+          id: 'b1-door-pool',
+          x: mainRect.x + Math.floor(poolW / 2),
+          y: mainRect.y + poolH,
+          orientation: 'h',
+          kind: 'double',
+        },
+        gridWidth,
+        gridHeight,
+      );
+      pushDoorSafe(
+        doors,
+        {
+          id: 'b1-door-sauna',
+          x: mainRect.x + poolW,
+          y: mainRect.y + Math.max(0, Math.floor(saunaH / 2)),
+          orientation: 'v',
+          kind: 'swing',
+          swingDir: 1,
+        },
+        gridWidth,
+        gridHeight,
+      );
+      if (entranceDoor) doors.push(entranceDoor);
+
+      const placer = createStationPlacer('b1', occupied, forbiddenFloors);
+      placer.placeAt(
+        'lap_pool',
+        Math.min(gridWidth - 1, waterX + Math.floor(waterW / 2)),
+        Math.min(gridHeight - 1, waterY + Math.floor(waterH / 2)),
+        0,
+        '25m 4-Lane Lap Pool',
+        true,
+      );
+      placer.placeInRect('sauna_bench', saunaRect, 0, 'Cedar Sauna Bench #1');
+      placer.placeInRect('sauna_bench', saunaRect, 0, 'Cedar Sauna Bench #2');
+      placer.placeInRect('shower_stall', showerRect, 0, 'Rain Shower #1');
+      placer.placeInRect('shower_stall', showerRect, 0, 'Rain Shower #2');
+      placer.placeInRect('locker_bank', changingRect, 2, 'Member Lockers A');
+      placer.placeInRect('locker_bank', changingRect, 2, 'Member Lockers B');
+      placer.placeInRect('changing_bench', changingRect, 0, 'Oak Changing Bench');
+      placer.placeInRect('water_cooler', changingRect, 0, 'Chilled Hydration');
+
+      levels.push({
+        id: 'b1',
+        code: 'B1',
+        name: 'Pool & Wellness',
+        elevation: -1,
+        grid: { width: gridWidth, height: gridHeight, defaultFloor: 'pool_deck' },
+        floors: finalizeFloorTiles(tileMap, inside, gridWidth, gridHeight, 'pool_deck'),
+        rooms,
+        walls,
+        doors,
+        connectors,
+        stations: placer.stations,
+      });
+    }
+
+    // GF: Reception + Turnstiles + Strength Hall + Functional Turf
+    {
+      const { walls, entranceDoor } = buildMergedPerimeterWalls(
+        inside,
+        gridWidth,
+        gridHeight,
+        'gf',
+      );
+      const doors: GymDoor[] = entranceDoor ? [entranceDoor] : [];
+      const occupied = new Set<string>();
+      const forbiddenFloors = new Set<string>();
+      const tileMap = new Map<string, FloorKind>();
+      const connectors = buildMultiFloorConnectors('gf', ['b1', 'l1'], true, occupied);
+      reserveEntryClearance(occupied, entranceDoor);
+
+      const lobbyH = Math.max(2, Math.min(3, Math.floor(mainRect.height * 0.28)));
+      const trainH = Math.max(3, mainRect.height - lobbyH);
+      const strengthW = Math.max(4, Math.floor(mainRect.width * 0.64));
+      const turfW = Math.max(2, mainRect.width - strengthW);
+
+      const strengthRect: RectBounds = {
+        x: mainRect.x,
+        y: mainRect.y,
+        width: strengthW,
+        height: trainH,
+      };
+      const turfRect: RectBounds = {
+        x: mainRect.x + strengthW,
+        y: mainRect.y,
+        width: turfW,
+        height: trainH,
+      };
+      const receptionRect: RectBounds = {
+        x: mainRect.x,
+        y: mainRect.y + trainH,
+        width: mainRect.width,
+        height: lobbyH,
+      };
+
+      paintFloorRectToMap(
+        tileMap,
+        inside,
+        gridWidth,
+        gridHeight,
+        {
+          x: strengthRect.x,
+          y: strengthRect.y,
+          width: Math.max(2, Math.floor(strengthRect.width * 0.6)),
+          height: Math.max(2, Math.floor(strengthRect.height * 0.45)),
+        },
+        'wood',
+      );
+      paintFloorRectToMap(tileMap, inside, gridWidth, gridHeight, turfRect, 'turf');
+      paintFloorRectToMap(tileMap, inside, gridWidth, gridHeight, receptionRect, 'tile');
+
+      const rooms: GymRoom[] = [];
+      pushRoomSafe(
+        rooms,
+        { id: 'gf-strength', name: 'Strength Hall', kind: 'strength', ...strengthRect },
+        gridWidth,
+        gridHeight,
+      );
+      pushRoomSafe(
+        rooms,
+        { id: 'gf-turf', name: 'Functional Turf', kind: 'turf', ...turfRect },
+        gridWidth,
+        gridHeight,
+      );
+      pushRoomSafe(
+        rooms,
+        {
+          id: 'gf-reception',
+          name: 'Reception & Turnstiles',
+          kind: 'reception',
+          ...receptionRect,
+        },
+        gridWidth,
+        gridHeight,
+      );
+
+      pushWallSafe(
+        walls,
+        {
+          id: 'gf-lobby-glass',
+          x1: mainRect.x,
+          y1: mainRect.y + trainH,
+          x2: mainRect.x + mainRect.width,
+          y2: mainRect.y + trainH,
+          kind: 'glass',
+        },
+        gridWidth,
+        gridHeight,
+      );
+      pushDoorSafe(
+        doors,
+        {
+          id: 'gf-turnstile-door',
+          x: mainRect.x + Math.max(1, Math.floor(strengthW / 2)),
+          y: mainRect.y + trainH,
+          orientation: 'h',
+          kind: 'turnstile',
+        },
+        gridWidth,
+        gridHeight,
+      );
+
+      const placer = createStationPlacer('gf', occupied, forbiddenFloors);
+      placer.placeInRect('front_desk', receptionRect, 0, 'Club Reception Desk');
+      placer.placeInRect('turnstile_gate', receptionRect, 0, 'Member Turnstile');
+      placer.placeInRect('espresso_bar', receptionRect, 0, 'Club Espresso Bar');
+      placer.placeInRect('potted_plant', receptionRect, 0, 'Foyer Olive Tree');
+
+      const gfBaseline: StationKind[] = [
+        'power_rack',
+        'bench_press',
+        'deadlift_platform',
+        'dumbbell_rack',
+        'cable_crossover',
+        'lat_pulldown',
+        'leg_press',
+        'pullup_rig',
+        'kettlebell_zone',
+      ];
+      const gfEquip = mergeBrandAndWorkoutKinds(gfBaseline, demandedStrength, 14);
+      for (const kind of gfEquip) {
+        const target =
+          kind === 'pullup_rig' || kind === 'kettlebell_zone' ? turfRect : strengthRect;
+        placer.placeInRect(kind, target, 0);
+      }
+
+      levels.push({
+        id: 'gf',
+        code: 'GF',
+        name: 'Reception & Strength Hall',
+        elevation: 0,
+        grid: { width: gridWidth, height: gridHeight, defaultFloor: 'rubber' },
+        floors: finalizeFloorTiles(tileMap, inside, gridWidth, gridHeight, 'rubber'),
+        rooms,
+        walls,
+        doors,
+        connectors,
+        stations: placer.stations,
+      });
+    }
+
+    // L1: Cardio Mezzanine + Core Studio
+    {
+      const { walls } = buildMergedPerimeterWalls(inside, gridWidth, gridHeight, 'l1');
+      const occupied = new Set<string>();
+      const forbiddenFloors = new Set<string>();
+      const tileMap = new Map<string, FloorKind>();
+      const connectors = buildMultiFloorConnectors('l1', ['gf'], true, occupied);
+
+      const cardioW = Math.max(4, Math.floor(mainRect.width * 0.65));
+      const studioW = Math.max(2, mainRect.width - cardioW);
+
+      const cardioRect: RectBounds = {
+        x: mainRect.x,
+        y: mainRect.y,
+        width: cardioW,
+        height: mainRect.height,
+      };
+      const studioRect: RectBounds = {
+        x: mainRect.x + cardioW,
+        y: mainRect.y,
+        width: studioW,
+        height: mainRect.height,
+      };
+
+      paintFloorRectToMap(tileMap, inside, gridWidth, gridHeight, studioRect, 'mat');
+
+      const rooms: GymRoom[] = [];
+      pushRoomSafe(
+        rooms,
+        { id: 'l1-cardio', name: 'Cardio Mezzanine', kind: 'cardio', ...cardioRect },
+        gridWidth,
+        gridHeight,
+      );
+      pushRoomSafe(
+        rooms,
+        { id: 'l1-studio', name: 'Stretch & Core Studio', kind: 'studio', ...studioRect },
+        gridWidth,
+        gridHeight,
+      );
+
+      pushWallSafe(
+        walls,
+        {
+          id: 'l1-studio-glass',
+          x1: mainRect.x + cardioW,
+          y1: mainRect.y,
+          x2: mainRect.x + cardioW,
+          y2: mainRect.y + mainRect.height,
+          kind: 'glass',
+        },
+        gridWidth,
+        gridHeight,
+      );
+
+      const doors: GymDoor[] = [];
+      pushDoorSafe(
+        doors,
+        {
+          id: 'l1-studio-door',
+          x: mainRect.x + cardioW,
+          y: mainRect.y + Math.floor(mainRect.height / 2),
+          orientation: 'v',
+          kind: 'open',
+        },
+        gridWidth,
+        gridHeight,
+      );
+
+      const placer = createStationPlacer('l1', occupied, forbiddenFloors);
+      const l1Baseline: StationKind[] = [
+        'treadmill',
+        'treadmill',
+        'rowing_machine',
+        'bike_erg',
+        'ski_erg',
+        'ab_mat',
+      ];
+      const l1Equip = mergeBrandAndWorkoutKinds(l1Baseline, demandedCardio, 10);
+      for (const kind of l1Equip) {
+        placer.placeInRect(kind, kind === 'ab_mat' ? studioRect : cardioRect, 0);
+      }
+      placer.placeInRect('water_cooler', studioRect, 0, 'Mezzanine Hydration');
+
+      levels.push({
+        id: 'l1',
+        code: 'L1',
+        name: 'Cardio Mezzanine',
+        elevation: 1,
+        grid: { width: gridWidth, height: gridHeight, defaultFloor: 'rubber' },
+        floors: finalizeFloorTiles(tileMap, inside, gridWidth, gridHeight, 'rubber'),
+        rooms,
+        walls,
+        doors,
+        connectors,
+        stations: placer.stations,
+      });
+    }
+  } else if (input.archetype === 'budget_24_7') {
+    // 2F: GF (Entry pods + Free-weights wall + Turf strip) + L1 (Cardio bank + Pin/Cable zone)
+    {
+      const { walls, entranceDoor } = buildMergedPerimeterWalls(
+        inside,
+        gridWidth,
+        gridHeight,
+        'gf',
+      );
+      const doors: GymDoor[] = entranceDoor ? [entranceDoor] : [];
+      const occupied = new Set<string>();
+      const forbiddenFloors = new Set<string>();
+      const tileMap = new Map<string, FloorKind>();
+      const connectors = buildMultiFloorConnectors('gf', ['l1'], false, occupied);
+      reserveEntryClearance(occupied, entranceDoor);
+
+      const entryH = Math.max(2, Math.min(3, Math.floor(mainRect.height * 0.25)));
+      const trainH = Math.max(3, mainRect.height - entryH);
+      const weightsW = Math.max(4, Math.floor(mainRect.width * 0.62));
+      const turfW = Math.max(2, mainRect.width - weightsW);
+
+      const weightsRect: RectBounds = {
+        x: mainRect.x,
+        y: mainRect.y,
+        width: weightsW,
+        height: trainH,
+      };
+      const turfRect: RectBounds = {
+        x: mainRect.x + weightsW,
+        y: mainRect.y,
+        width: turfW,
+        height: trainH,
+      };
+      const entryRect: RectBounds = {
+        x: mainRect.x,
+        y: mainRect.y + trainH,
+        width: mainRect.width,
+        height: entryH,
+      };
+
+      paintFloorRectToMap(tileMap, inside, gridWidth, gridHeight, turfRect, 'turf');
+      paintFloorRectToMap(tileMap, inside, gridWidth, gridHeight, entryRect, 'tile');
+
+      const rooms: GymRoom[] = [];
+      pushRoomSafe(
+        rooms,
+        { id: 'gf-free-weights', name: 'Free-Weights Wall', kind: 'strength', ...weightsRect },
+        gridWidth,
+        gridHeight,
+      );
+      pushRoomSafe(
+        rooms,
+        { id: 'gf-turf', name: 'Sprint Turf Strip', kind: 'turf', ...turfRect },
+        gridWidth,
+        gridHeight,
+      );
+      pushRoomSafe(
+        rooms,
+        { id: 'gf-entry-pods', name: '24/7 PIN Entry Pods', kind: 'reception', ...entryRect },
+        gridWidth,
+        gridHeight,
+      );
+
+      pushWallSafe(
+        walls,
+        {
+          id: 'gf-pod-barrier',
+          x1: mainRect.x,
+          y1: mainRect.y + trainH,
+          x2: mainRect.x + mainRect.width,
+          y2: mainRect.y + trainH,
+          kind: 'glass',
+        },
+        gridWidth,
+        gridHeight,
+      );
+      pushDoorSafe(
+        doors,
+        {
+          id: 'gf-entry-pod-gate',
+          x: mainRect.x + Math.floor(weightsW / 2),
+          y: mainRect.y + trainH,
+          orientation: 'h',
+          kind: 'turnstile',
+        },
+        gridWidth,
+        gridHeight,
+      );
+
+      const placer = createStationPlacer('gf', occupied, forbiddenFloors);
+      placer.placeInRect('turnstile_gate', entryRect, 0, '24/7 PIN Entry Pod #1');
+      placer.placeInRect('turnstile_gate', entryRect, 0, '24/7 PIN Entry Pod #2');
+      placer.placeInRect('locker_bank', entryRect, 2, 'Day Lockers');
+      placer.placeInRect('water_cooler', entryRect, 0, 'Bottle Fill Station');
+
+      const gfBaseline: StationKind[] = [
+        'power_rack',
+        'bench_press',
+        'incline_bench',
+        'dumbbell_rack',
+        'smith_machine',
+        'leg_press',
+        'pullup_rig',
+        'kettlebell_zone',
+      ];
+      const gfEquip = mergeBrandAndWorkoutKinds(gfBaseline, demandedStrength, 13);
+      for (const kind of gfEquip) {
+        const target =
+          kind === 'pullup_rig' || kind === 'kettlebell_zone' ? turfRect : weightsRect;
+        placer.placeInRect(kind, target, 0);
+      }
+
+      levels.push({
+        id: 'gf',
+        code: 'GF',
+        name: 'Entry Pods & Free Weights',
+        elevation: 0,
+        grid: { width: gridWidth, height: gridHeight, defaultFloor: 'rubber' },
+        floors: finalizeFloorTiles(tileMap, inside, gridWidth, gridHeight, 'rubber'),
+        rooms,
+        walls,
+        doors,
+        connectors,
+        stations: placer.stations,
+      });
+    }
+
+    // L1: Cardio Bank + Pin-Loaded & Cable Zone
+    {
+      const { walls } = buildMergedPerimeterWalls(inside, gridWidth, gridHeight, 'l1');
+      const occupied = new Set<string>();
+      const forbiddenFloors = new Set<string>();
+      const tileMap = new Map<string, FloorKind>();
+      const connectors = buildMultiFloorConnectors('l1', ['gf'], false, occupied);
+
+      const cardioW = Math.max(4, Math.floor(mainRect.width * 0.58));
+      const cableW = Math.max(2, mainRect.width - cardioW);
+      const cardioRect: RectBounds = {
+        x: mainRect.x,
+        y: mainRect.y,
+        width: cardioW,
+        height: mainRect.height,
+      };
+      const cableRect: RectBounds = {
+        x: mainRect.x + cardioW,
+        y: mainRect.y,
+        width: cableW,
+        height: mainRect.height,
+      };
+
+      const rooms: GymRoom[] = [];
+      pushRoomSafe(
+        rooms,
+        { id: 'l1-cardio-bank', name: 'Cardio Bank', kind: 'cardio', ...cardioRect },
+        gridWidth,
+        gridHeight,
+      );
+      pushRoomSafe(
+        rooms,
+        { id: 'l1-cable-zone', name: 'Cable & Machine Zone', kind: 'strength', ...cableRect },
+        gridWidth,
+        gridHeight,
+      );
+
+      const placer = createStationPlacer('l1', occupied, forbiddenFloors);
+      const cardioEquip = mergeBrandAndWorkoutKinds(
+        ['treadmill', 'treadmill', 'rowing_machine', 'bike_erg', 'ski_erg'],
+        demandedCardio,
+        8,
+      );
+      for (const kind of cardioEquip) {
+        placer.placeInRect(kind, cardioRect, 0);
+      }
+
+      const cableEquip = mergeBrandAndWorkoutKinds(
+        ['cable_tower', 'cable_crossover', 'lat_pulldown', 'preacher_curl', 'ab_mat'],
+        demandedAccessory,
+        7,
+      );
+      for (const kind of cableEquip) {
+        placer.placeInRect(kind, cableRect, 0);
+      }
+
+      levels.push({
+        id: 'l1',
+        code: 'L1',
+        name: 'Cardio Bank & Cables',
+        elevation: 1,
+        grid: { width: gridWidth, height: gridHeight, defaultFloor: 'rubber' },
+        floors: finalizeFloorTiles(tileMap, inside, gridWidth, gridHeight, 'rubber'),
+        rooms,
+        walls,
+        connectors,
+        stations: placer.stations,
+      });
+    }
+  } else if (input.archetype === 'strength_warehouse') {
+    // 1F Industrial Racks + Deadlift Stages + Strongman Turf
+    const { walls, entranceDoor } = buildMergedPerimeterWalls(
+      inside,
+      gridWidth,
+      gridHeight,
+      'gf',
+    );
+    const doors: GymDoor[] = entranceDoor ? [entranceDoor] : [];
+    const occupied = new Set<string>();
+    const forbiddenFloors = new Set<string>();
+    const tileMap = new Map<string, FloorKind>();
+    reserveEntryClearance(occupied, entranceDoor);
+
+    const racksW = Math.max(5, Math.floor(mainRect.width * 0.7));
+    const turfW = Math.max(2, mainRect.width - racksW);
+    const racksRect: RectBounds = {
+      x: mainRect.x,
+      y: mainRect.y,
+      width: racksW,
+      height: mainRect.height,
+    };
+    const turfRect: RectBounds = {
+      x: mainRect.x + racksW,
+      y: mainRect.y,
+      width: turfW,
+      height: mainRect.height,
+    };
+
+    paintFloorRectToMap(
+      tileMap,
+      inside,
+      gridWidth,
+      gridHeight,
+      {
+        x: racksRect.x,
+        y: racksRect.y,
+        width: racksRect.width,
+        height: Math.max(2, Math.floor(racksRect.height * 0.55)),
+      },
+      'wood',
+    );
+    paintFloorRectToMap(
+      tileMap,
+      inside,
+      gridWidth,
+      gridHeight,
+      {
+        x: racksRect.x,
+        y: racksRect.y + Math.max(2, Math.floor(racksRect.height * 0.55)),
+        width: racksRect.width,
+        height: Math.max(1, racksRect.height - Math.max(2, Math.floor(racksRect.height * 0.55))),
+      },
+      'rubber',
+    );
+    paintFloorRectToMap(tileMap, inside, gridWidth, gridHeight, turfRect, 'turf');
+
+    const rooms: GymRoom[] = [];
+    pushRoomSafe(
+      rooms,
+      {
+        id: 'gf-racks-stages',
+        name: 'Competition Racks & Deadlift Stages',
+        kind: 'strength',
+        ...racksRect,
+      },
+      gridWidth,
+      gridHeight,
+    );
+    pushRoomSafe(
+      rooms,
+      { id: 'gf-strongman-turf', name: 'Strongman Turf Lane', kind: 'turf', ...turfRect },
+      gridWidth,
+      gridHeight,
+    );
+
+    const placer = createStationPlacer('gf', occupied, forbiddenFloors);
+    const baseline: StationKind[] = [
+      'power_rack',
+      'power_rack',
+      'deadlift_platform',
+      'deadlift_platform',
+      'bench_press',
+      'dumbbell_rack',
+      'leg_press',
+      'cable_tower',
+      'lat_pulldown',
+      'pullup_rig',
+      'kettlebell_zone',
+    ];
+    const equip = mergeBrandAndWorkoutKinds(baseline, demandedKinds, 15);
+    for (const kind of equip) {
+      const target =
+        kind === 'pullup_rig' ||
+        kind === 'kettlebell_zone' ||
+        ARCHETYPE_CARDIO_KINDS.has(kind)
+          ? turfRect
+          : racksRect;
+      placer.placeInRect(kind, target, 0);
+    }
+    placer.placeInRect('front_desk', racksRect, 0, 'Warehouse Check-In');
+    placer.placeInRect('arcade_speaker', turfRect, 0, 'Chalk & Sound Stack');
+
+    levels.push({
+      id: 'gf',
+      code: 'GF',
+      name: 'Industrial Strength Hall',
+      elevation: 0,
+      grid: { width: gridWidth, height: gridHeight, defaultFloor: 'concrete' },
+      floors: finalizeFloorTiles(tileMap, inside, gridWidth, gridHeight, 'concrete'),
+      rooms,
+      walls,
+      doors,
+      stations: placer.stations,
+    });
+  } else if (input.archetype === 'boutique_studio') {
+    // 1F Wood-Panel Kettlebell / Erg Studio + Boutique Lounge
+    const { walls, entranceDoor } = buildMergedPerimeterWalls(
+      inside,
+      gridWidth,
+      gridHeight,
+      'gf',
+    );
+    const doors: GymDoor[] = entranceDoor ? [entranceDoor] : [];
+    const occupied = new Set<string>();
+    const forbiddenFloors = new Set<string>();
+    const tileMap = new Map<string, FloorKind>();
+    reserveEntryClearance(occupied, entranceDoor);
+
+    const loungeH = Math.max(2, Math.min(3, Math.floor(mainRect.height * 0.28)));
+    const studioH = Math.max(3, mainRect.height - loungeH);
+    const studioRect: RectBounds = {
+      x: mainRect.x,
+      y: mainRect.y,
+      width: mainRect.width,
+      height: studioH,
+    };
+    const loungeRect: RectBounds = {
+      x: mainRect.x,
+      y: mainRect.y + studioH,
+      width: mainRect.width,
+      height: loungeH,
+    };
+
+    paintFloorRectToMap(
+      tileMap,
+      inside,
+      gridWidth,
+      gridHeight,
+      {
+        x: studioRect.x + Math.floor(studioRect.width * 0.55),
+        y: studioRect.y,
+        width: Math.max(2, studioRect.width - Math.floor(studioRect.width * 0.55)),
+        height: studioRect.height,
+      },
+      'mat',
+    );
+    paintFloorRectToMap(tileMap, inside, gridWidth, gridHeight, loungeRect, 'tile');
+
+    const rooms: GymRoom[] = [];
+    pushRoomSafe(
+      rooms,
+      { id: 'gf-studio', name: 'Wood-Panel Kettlebell & Erg Studio', kind: 'studio', ...studioRect },
+      gridWidth,
+      gridHeight,
+    );
+    pushRoomSafe(
+      rooms,
+      { id: 'gf-lounge', name: 'Boutique Lounge & Bar', kind: 'reception', ...loungeRect },
+      gridWidth,
+      gridHeight,
+    );
+
+    pushWallSafe(
+      walls,
+      {
+        id: 'gf-lounge-glass',
+        x1: mainRect.x,
+        y1: mainRect.y + studioH,
+        x2: mainRect.x + mainRect.width,
+        y2: mainRect.y + studioH,
+        kind: 'glass',
+      },
+      gridWidth,
+      gridHeight,
+    );
+    pushDoorSafe(
+      doors,
+      {
+        id: 'gf-studio-door',
+        x: mainRect.x + Math.floor(mainRect.width / 2),
+        y: mainRect.y + studioH,
+        orientation: 'h',
+        kind: 'double',
+      },
+      gridWidth,
+      gridHeight,
+    );
+
+    const placer = createStationPlacer('gf', occupied, forbiddenFloors);
+    placer.placeInRect('front_desk', loungeRect, 0, 'Concierge Desk');
+    placer.placeInRect('espresso_bar', loungeRect, 0, 'Matcha & Espresso Bar');
+    placer.placeInRect('potted_plant', loungeRect, 0, 'Studio Monstera');
+
+    const baseline: StationKind[] = [
+      'kettlebell_zone',
+      'rowing_machine',
+      'bike_erg',
+      'ski_erg',
+      'dumbbell_rack',
+      'pullup_rig',
+      'ab_mat',
+    ];
+    const equip = mergeBrandAndWorkoutKinds(baseline, demandedKinds, 11);
+    for (const kind of equip) {
+      placer.placeInRect(kind, studioRect, 0);
+    }
+
+    levels.push({
+      id: 'gf',
+      code: 'GF',
+      name: 'Wood-Panel Studio Floor',
+      elevation: 0,
+      grid: { width: gridWidth, height: gridHeight, defaultFloor: 'wood' },
+      floors: finalizeFloorTiles(tileMap, inside, gridWidth, gridHeight, 'wood'),
+      rooms,
+      walls,
+      doors,
+      stations: placer.stations,
+    });
+  } else {
+    // hotel_compact: 1F Compact Cardio + Dumbbell + Cable
+    const { walls, entranceDoor } = buildMergedPerimeterWalls(
+      inside,
+      gridWidth,
+      gridHeight,
+      'gf',
+    );
+    const doors: GymDoor[] = entranceDoor ? [entranceDoor] : [];
+    const occupied = new Set<string>();
+    const forbiddenFloors = new Set<string>();
+    const tileMap = new Map<string, FloorKind>();
+    reserveEntryClearance(occupied, entranceDoor);
+
+    const cardioW = Math.max(3, Math.floor(mainRect.width * 0.48));
+    const weightsW = Math.max(3, mainRect.width - cardioW);
+    const cardioRect: RectBounds = {
+      x: mainRect.x,
+      y: mainRect.y,
+      width: cardioW,
+      height: mainRect.height,
+    };
+    const weightsRect: RectBounds = {
+      x: mainRect.x + cardioW,
+      y: mainRect.y,
+      width: weightsW,
+      height: mainRect.height,
+    };
+
+    paintFloorRectToMap(
+      tileMap,
+      inside,
+      gridWidth,
+      gridHeight,
+      {
+        x: weightsRect.x,
+        y: weightsRect.y + Math.max(1, weightsRect.height - 2),
+        width: weightsRect.width,
+        height: 2,
+      },
+      'mat',
+    );
+
+    const rooms: GymRoom[] = [];
+    pushRoomSafe(
+      rooms,
+      { id: 'gf-hotel-cardio', name: 'Cardio Alcove', kind: 'cardio', ...cardioRect },
+      gridWidth,
+      gridHeight,
+    );
+    pushRoomSafe(
+      rooms,
+      { id: 'gf-hotel-weights', name: 'Compact DB & Cable Bay', kind: 'strength', ...weightsRect },
+      gridWidth,
+      gridHeight,
+    );
+
+    const placer = createStationPlacer('gf', occupied, forbiddenFloors);
+    const baseline: StationKind[] = [
+      'treadmill',
+      'bike_erg',
+      'dumbbell_rack',
+      'incline_bench',
+      'cable_tower',
+      'ab_mat',
+    ];
+    const equip = mergeBrandAndWorkoutKinds(baseline, demandedKinds, 9);
+    for (const kind of equip) {
+      const target = ARCHETYPE_CARDIO_KINDS.has(kind) ? cardioRect : weightsRect;
+      placer.placeInRect(kind, target, 0);
+    }
+    placer.placeInRect('water_cooler', weightsRect, 0, 'Chilled Water & Towels');
+
+    levels.push({
+      id: 'gf',
+      code: 'GF',
+      name: 'Compact Hotel Fitness Room',
+      elevation: 0,
+      grid: { width: gridWidth, height: gridHeight, defaultFloor: 'rubber' },
+      floors: finalizeFloorTiles(tileMap, inside, gridWidth, gridHeight, 'rubber'),
+      rooms,
+      walls,
+      doors,
+      stations: placer.stations,
+    });
+  }
+
+  const createdAt = input.createdAt ?? DEFAULT_ACQUISITION_TIMESTAMP;
+  const updatedAt = input.updatedAt ?? createdAt;
+  const totalStations = levels.reduce((sum, lvl) => sum + lvl.stations.length, 0);
+
+  const amenities = Array.from(
+    new Set([
+      ...arch.amenities,
+      ...(raster.fromPolygon ? [`${Math.round(raster.areaSqm)} m² OSM Footprint`] : []),
+      ...(workouts.length > 0 ? ['Hevy Workout-Seeded Equipment'] : []),
+    ]),
+  );
+
+  const candidate: GymSpec = {
+    schemaVersion: GYM_SPEC_VERSION,
+    id,
+    name,
+    description: `${arch.label} (${arch.exampleChains}) seeded in ${city}, ${country} (${raster.widthMeters}m × ${raster.depthMeters}m ${raster.fromPolygon ? 'OSM building footprint' : 'brand prior envelope'}, ${levels.length}F, ${totalStations} stations).`,
+    author: 'hevy-labs-brand-seeder',
+    createdAt,
+    updatedAt,
+    location: {
+      city,
+      country,
+      lat: safeLat,
+      lng: safeLng,
+      brand: arch.exampleChains,
+    },
+    theme: { ...arch.defaultTheme },
+    amenities,
+    levels,
+  };
+
+  const validated = parseGymSpec(candidate);
+  if (!validated.ok) {
+    throw new Error(
+      `seedGymFromLocationAndBrand generated invalid GymSpec: ${validated.errors.join('; ')}`,
+    );
+  }
+  return validated.gym;
+}
+
+const EARTH_CIRCUMFERENCE_METERS = 40_075_016.68557849;
+const TILE_SIZE_PX = 256;
+const MAX_MERCATOR_LAT = 85.05112878;
+
+export interface SatelliteTileCoord {
+  z: number;
+  x: number;
+  y: number;
+  url: string;
+  dx: number;
+  dy: number;
+}
+
+export interface SatelliteTileGrid {
+  zoom: number;
+  lat: number;
+  lng: number;
+  tileX: number;
+  tileY: number;
+  tileUrl: string;
+  tileSizePx: number;
+  metersPerPixel: number;
+  tileSpanMeters: number;
+  boundsMeters: {
+    widthMeters: number;
+    heightMeters: number;
+    areaSqm: number;
+  };
+  geoBounds: {
+    north: number;
+    south: number;
+    west: number;
+    east: number;
+  };
+  pinOffsetPx: {
+    x: number;
+    y: number;
+  };
+  tiles: readonly SatelliteTileCoord[];
+  attribution: string;
+}
+
+function esriImageryTileUrl(z: number, y: number, x: number): string {
+  return `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
+}
+
+export function buildSatelliteTileGrid(
+  lat: number,
+  lng: number,
+  zoom = 18,
+): SatelliteTileGrid {
+  const safeZoom = Number.isFinite(zoom)
+    ? Math.max(0, Math.min(19, Math.round(zoom)))
+    : 18;
+  const safeLat = Number.isFinite(lat)
+    ? Math.max(-MAX_MERCATOR_LAT, Math.min(MAX_MERCATOR_LAT, lat))
+    : 51.5155;
+  const safeLng = Number.isFinite(lng)
+    ? Math.max(-180, Math.min(180, lng))
+    : -0.0922;
+
+  const n = 2 ** safeZoom;
+  const latRad = (safeLat * Math.PI) / 180;
+  const xFloat = ((safeLng + 180) / 360) * n;
+  const yFloat =
+    ((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n;
+
+  const tileX = Math.max(0, Math.min(n - 1, Math.floor(xFloat)));
+  const tileY = Math.max(0, Math.min(n - 1, Math.floor(yFloat)));
+
+  const rawMetersPerPixel =
+    (EARTH_CIRCUMFERENCE_METERS * Math.cos(latRad)) / (TILE_SIZE_PX * n);
+  const rawTileSpanMeters = rawMetersPerPixel * TILE_SIZE_PX;
+
+  const west = (tileX / n) * 360 - 180;
+  const east = ((tileX + 1) / n) * 360 - 180;
+  const north =
+    (Math.atan(Math.sinh(Math.PI * (1 - (2 * tileY) / n))) * 180) / Math.PI;
+  const south =
+    (Math.atan(Math.sinh(Math.PI * (1 - (2 * (tileY + 1)) / n))) * 180) / Math.PI;
+
+  const tiles: SatelliteTileCoord[] = [];
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const tx = ((tileX + dx) % n + n) % n;
+      const ty = Math.max(0, Math.min(n - 1, tileY + dy));
+      tiles.push({
+        z: safeZoom,
+        x: tx,
+        y: ty,
+        url: esriImageryTileUrl(safeZoom, ty, tx),
+        dx,
+        dy,
+      });
+    }
+  }
+
+  const widthMeters = roundTo(rawTileSpanMeters, 1);
+  const heightMeters = roundTo(rawTileSpanMeters, 1);
+
+  return {
+    zoom: safeZoom,
+    lat: roundTo(safeLat, 6),
+    lng: roundTo(safeLng, 6),
+    tileX,
+    tileY,
+    tileUrl: esriImageryTileUrl(safeZoom, tileY, tileX),
+    tileSizePx: TILE_SIZE_PX,
+    metersPerPixel: roundTo(rawMetersPerPixel, 4),
+    tileSpanMeters: widthMeters,
+    boundsMeters: {
+      widthMeters,
+      heightMeters,
+      areaSqm: roundTo(rawTileSpanMeters * rawTileSpanMeters, 1),
+    },
+    geoBounds: {
+      north: roundTo(north, 6),
+      south: roundTo(south, 6),
+      west: roundTo(west, 6),
+      east: roundTo(east, 6),
+    },
+    pinOffsetPx: {
+      x: Math.max(0, Math.min(TILE_SIZE_PX - 1, Math.round((xFloat - tileX) * TILE_SIZE_PX))),
+      y: Math.max(0, Math.min(TILE_SIZE_PX - 1, Math.round((yFloat - tileY) * TILE_SIZE_PX))),
+    },
+    tiles,
+    attribution: 'Esri World Imagery (Maxar / Earthstar Geographics)',
   };
 }

@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
+import { GET as osmLookupGet } from '@/app/api/gym/osm-lookup/route';
 import {
+  BRAND_ARCHETYPES,
   SAMPLE_OSM_FOOTPRINTS,
   buildOverpassGymQuery,
+  buildSatelliteTileGrid,
   computeAcquisitionReadiness,
   estimateWalkthroughCost,
   importGeoJsonFootprintToGym,
+  seedGymFromLocationAndBrand,
+  type BrandArchetypeId,
   type OverpassResponse,
 } from '@/lib/gym/acquisition';
 import { PRESET_GYMS } from '@/lib/gym/presets';
@@ -309,5 +314,224 @@ describe('Multi-funnel gym data acquisition pipeline', () => {
     expect(custom.gymCount).toBe(1_000);
     expect(custom.keyframeVlm.perGymUsd).toBeCloseTo(0.007, 4);
     expect(custom.totalSavingsUsd).toBeCloseTo(593, 0);
+  });
+
+  it('seeds valid multi-floor GymSpec 0.1-beta clubs for all 5 BrandArchetypeIds with non-overlapping stations', () => {
+    expect(BRAND_ARCHETYPES).toHaveLength(5);
+
+    const expectedFloors: Record<BrandArchetypeId, number> = {
+      leisure_club_pool: 3,
+      budget_24_7: 2,
+      strength_warehouse: 1,
+      boutique_studio: 1,
+      hotel_compact: 1,
+    };
+
+    for (const arch of BRAND_ARCHETYPES) {
+      const gym = seedGymFromLocationAndBrand({
+        name: `Test ${arch.label}`,
+        city: 'London',
+        country: 'United Kingdom',
+        lat: 51.5229,
+        lng: -0.0856,
+        archetype: arch.id,
+        workouts: snapshot.workouts,
+        templates: snapshot.exerciseTemplates,
+      });
+
+      const parsed = parseGymSpec(gym);
+      expect(parsed.ok).toBe(true);
+      expect(gym.schemaVersion).toBe(GYM_SPEC_VERSION);
+      expect(gym.levels).toHaveLength(expectedFloors[arch.id]);
+      expect(gym.location?.city).toBe('London');
+      expect(gym.location?.country).toBe('United Kingdom');
+      expect(gym.location?.lat).toBeCloseTo(51.5229, 4);
+      expect(gym.location?.lng).toBeCloseTo(-0.0856, 4);
+      expect(gym.theme?.surroundings).toBe(arch.defaultSurroundings);
+      expect(gym.amenities?.length ?? 0).toBeGreaterThanOrEqual(arch.amenities.length);
+      for (const amenity of arch.amenities) {
+        expect(gym.amenities).toContain(amenity);
+      }
+
+      // Every level has unique, non-overlapping stations that never sit on void or connector tiles
+      for (const level of gym.levels) {
+        expect(level.stations.length).toBeGreaterThan(0);
+        expect(level.rooms?.length ?? 0).toBeGreaterThan(0);
+        expect(level.walls?.length ?? 0).toBeGreaterThanOrEqual(4);
+
+        const voidCoords = new Set(
+          level.floors.filter((f) => f.kind === 'void').map((f) => `${f.x},${f.y}`),
+        );
+        const connectorCoords = new Set(
+          (level.connectors ?? []).map((c) => `${c.x},${c.y}`),
+        );
+        const stationCoords = new Set<string>();
+
+        for (const st of level.stations) {
+          const key = `${st.x},${st.y}`;
+          expect(voidCoords.has(key)).toBe(false);
+          expect(connectorCoords.has(key)).toBe(false);
+          expect(stationCoords.has(key)).toBe(false);
+          stationCoords.add(key);
+        }
+      }
+    }
+
+    // Verify brand-specific architectural signatures
+    const leisure = seedGymFromLocationAndBrand({
+      name: 'David Lloyd Canary',
+      city: 'London',
+      country: 'United Kingdom',
+      lat: 51.5054,
+      lng: -0.0235,
+      archetype: 'leisure_club_pool',
+      workouts: snapshot.workouts,
+      templates: snapshot.exerciseTemplates,
+    });
+    expect(leisure.levels.map((l) => l.code)).toEqual(['B1', 'GF', 'L1']);
+    const b1Kinds = new Set(leisure.levels[0].stations.map((s) => s.kind));
+    expect(b1Kinds.has('lap_pool')).toBe(true);
+    expect(b1Kinds.has('sauna_bench')).toBe(true);
+    expect(b1Kinds.has('shower_stall')).toBe(true);
+    expect(b1Kinds.has('changing_bench')).toBe(true);
+    const gfKinds = new Set(leisure.levels[1].stations.map((s) => s.kind));
+    expect(gfKinds.has('front_desk')).toBe(true);
+    expect(gfKinds.has('turnstile_gate')).toBe(true);
+    expect(leisure.levels.every((l) => (l.connectors?.length ?? 0) >= 1)).toBe(true);
+
+    const budget = seedGymFromLocationAndBrand({
+      name: 'PureGym Shoreditch',
+      city: 'London',
+      country: 'United Kingdom',
+      lat: 51.5229,
+      lng: -0.0856,
+      archetype: 'budget_24_7',
+      workouts: snapshot.workouts,
+      templates: snapshot.exerciseTemplates,
+    });
+    expect(budget.levels.map((l) => l.code)).toEqual(['GF', 'L1']);
+    expect(budget.levels[0].stations.some((s) => s.kind === 'turnstile_gate')).toBe(true);
+    expect(budget.levels[0].rooms?.some((r) => r.kind === 'turf')).toBe(true);
+    expect(budget.levels[1].rooms?.some((r) => r.kind === 'cardio')).toBe(true);
+
+    const warehouse = seedGymFromLocationAndBrand({
+      name: 'Iron Forge Depot',
+      city: 'Berlin',
+      country: 'Germany',
+      lat: 52.5072,
+      lng: 13.4465,
+      archetype: 'strength_warehouse',
+    });
+    expect(warehouse.levels[0].stations.filter((s) => s.kind === 'power_rack').length).toBeGreaterThanOrEqual(2);
+    expect(warehouse.levels[0].stations.filter((s) => s.kind === 'deadlift_platform').length).toBeGreaterThanOrEqual(2);
+
+    const boutique = seedGymFromLocationAndBrand({
+      name: 'Cedar & Kettle',
+      city: 'New York',
+      country: 'United States',
+      lat: 40.7421,
+      lng: -73.9918,
+      archetype: 'boutique_studio',
+    });
+    expect(boutique.theme?.wallStyle).toBe('wood_panel');
+    expect(boutique.levels[0].stations.some((s) => s.kind === 'kettlebell_zone')).toBe(true);
+    expect(boutique.levels[0].stations.some((s) => s.kind === 'rowing_machine')).toBe(true);
+
+    const hotel = seedGymFromLocationAndBrand({
+      name: 'Grand Hotel Fitness',
+      city: 'Tokyo',
+      country: 'Japan',
+      lat: 35.6495,
+      lng: 139.7031,
+      archetype: 'hotel_compact',
+    });
+    const hotelKinds = new Set(hotel.levels[0].stations.map((s) => s.kind));
+    expect(hotelKinds.has('treadmill')).toBe(true);
+    expect(hotelKinds.has('dumbbell_rack')).toBe(true);
+    expect(hotelKinds.has('cable_tower')).toBe(true);
+
+    // Combining a non-rectangular OSM L-shape footprint with 3-floor leisure_club_pool stays valid & void-safe
+    const withFootprint = seedGymFromLocationAndBrand({
+      name: 'Shoreditch L-Block Wellness',
+      city: 'London',
+      country: 'United Kingdom',
+      lat: 51.5229,
+      lng: -0.0856,
+      archetype: 'leisure_club_pool',
+      footprint: SAMPLE_OSM_FOOTPRINTS[0].geojson,
+      workouts: snapshot.workouts,
+      templates: snapshot.exerciseTemplates,
+    });
+    expect(parseGymSpec(withFootprint).ok).toBe(true);
+    expect(withFootprint.levels).toHaveLength(3);
+    for (const level of withFootprint.levels) {
+      const voidCoords = new Set(
+        level.floors.filter((f) => f.kind === 'void').map((f) => `${f.x},${f.y}`),
+      );
+      expect(voidCoords.size).toBeGreaterThan(0);
+      const stationCoords = new Set<string>();
+      for (const st of level.stations) {
+        const key = `${st.x},${st.y}`;
+        expect(voidCoords.has(key)).toBe(false);
+        expect(stationCoords.has(key)).toBe(false);
+        stationCoords.add(key);
+      }
+    }
+  });
+
+  it('computes accurate Web Mercator slippy-map tile coordinates, Esri URL, and ground scale via buildSatelliteTileGrid', () => {
+    // Equator prime meridian at zoom 18 -> exact center tile (131072, 131072)
+    const equator = buildSatelliteTileGrid(0, 0, 18);
+    expect(equator.zoom).toBe(18);
+    expect(equator.tileX).toBe(131_072);
+    expect(equator.tileY).toBe(131_072);
+    expect(equator.tileUrl).toBe(
+      'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/18/131072/131072',
+    );
+    expect(equator.metersPerPixel).toBeCloseTo(0.5972, 3);
+    expect(equator.tileSpanMeters).toBeCloseTo(152.9, 1);
+    expect(equator.tiles).toHaveLength(9);
+
+    // London latitude scales meters/pixel by cos(51.5074 deg)
+    const london = buildSatelliteTileGrid(51.5074, -0.1278, 18);
+    expect(london.tileX).toBe(130_978);
+    expect(london.tileY).toBe(87_169);
+    expect(london.tileUrl).toBe(
+      'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/18/87169/130978',
+    );
+    expect(london.metersPerPixel).toBeCloseTo(0.3717, 3);
+    expect(london.tileSpanMeters).toBeCloseTo(95.2, 1);
+    expect(london.boundsMeters.widthMeters).toBe(london.tileSpanMeters);
+    expect(london.boundsMeters.areaSqm).toBeGreaterThan(9_000);
+    expect(london.geoBounds.south).toBeLessThanOrEqual(51.5074);
+    expect(london.geoBounds.north).toBeGreaterThanOrEqual(51.5074);
+    expect(london.geoBounds.west).toBeLessThanOrEqual(-0.1278);
+    expect(london.geoBounds.east).toBeGreaterThanOrEqual(-0.1278);
+
+    // Extreme zoom and polar latitudes are clamped safely
+    const clamped = buildSatelliteTileGrid(95, 200, 99);
+    expect(clamped.zoom).toBe(19);
+    expect(Number.isFinite(clamped.metersPerPixel)).toBe(true);
+    expect(clamped.tileUrl).toContain('/World_Imagery/MapServer/tile/19/');
+  });
+
+  it('validates lat, lng, and radius bounds on GET /api/gym/osm-lookup', async () => {
+    const missingLat = await osmLookupGet(new Request('http://localhost:3000/api/gym/osm-lookup?lng=-0.1'));
+    expect(missingLat.status).toBe(400);
+
+    const outOfRangeLat = await osmLookupGet(
+      new Request('http://localhost:3000/api/gym/osm-lookup?lat=120&lng=-0.1'),
+    );
+    expect(outOfRangeLat.status).toBe(400);
+
+    const outOfRangeLng = await osmLookupGet(
+      new Request('http://localhost:3000/api/gym/osm-lookup?lat=51.5&lng=-200'),
+    );
+    expect(outOfRangeLng.status).toBe(400);
+
+    const outOfRangeRadius = await osmLookupGet(
+      new Request('http://localhost:3000/api/gym/osm-lookup?lat=51.5&lng=-0.1&radius=5000'),
+    );
+    expect(outOfRangeRadius.status).toBe(400);
   });
 });
