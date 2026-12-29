@@ -18,11 +18,12 @@ import {
   type VoxelCameraState,
   type YawMode,
 } from './camera';
-import { buildExteriorProps, getExteriorPropStack } from './exteriorModels';
+import { buildExteriorProps, getExteriorPropStack, type ExteriorPropInstance } from './exteriorModels';
 import { getAvatarVoxelStack, getStationVoxelStack } from './gymModels';
 import {
   EXTERIOR_COLORS,
   ART,
+  CLUB,
   type ArtDirection,
   GYM_MATERIAL_RAMPS,
   LIGHTING_MOOD_THEMES,
@@ -32,6 +33,7 @@ import {
 } from './materials';
 import { backdrop, finishSurface } from './artDirection';
 import { WALL_HEIGHT, wallTexture } from './architecture';
+import { ClubModel, type ClubActor } from './clubModels';
 import type { BakedVoxelStack } from './voxelGrid';
 
 interface YawCacheEntry {
@@ -143,7 +145,7 @@ function drawSimsPlumbob(
   ctx.save();
   const glow = ctx.createRadialGradient(cx, y, 0, cx, y, 19);
   glow.addColorStop(0, colors.light);
-  glow.addColorStop(1, 'transparent');
+  glow.addColorStop(1, colors.light + '00');
   ctx.fillStyle = glow;
   ctx.fillRect(cx - 19, y - 19, 38, 38);
   drawScreenPoly(ctx, [crown, right, tip, left], colors.mid, WORLD_CHROME_COLORS.outline);
@@ -320,18 +322,34 @@ export class GymVoxelRenderer {
         const x0 = gx * TILE_VOXELS;
         const y0 = gy * TILE_VOXELS;
 
-        ctx.fillStyle = ramp[2];
-        ctx.fillRect(x0, y0, TILE_VOXELS, TILE_VOXELS);
+        if (this.direction === 'club') {
+          ctx.fillStyle = CLUB.floor[kind];
+          ctx.fillRect(x0, y0, 16, 16);
+          ctx.globalAlpha = 0.065;
+          ctx.fillStyle = checker ? CLUB.white : CLUB.deep;
+          ctx.fillRect(x0, y0, 16, 16);
+          ctx.fillStyle = CLUB.white;
+          if (kind === 'wood') {
+            for (const offset of [0, 4, 8, 12]) ctx.fillRect(x0, y0 + offset, 16, 1);
+          } else if (kind === 'turf') {
+            ctx.globalAlpha = 0.75;
+            ctx.fillRect(x0 + 7, y0, 1, gy % 3 === 0 ? 16 : 4);
+          }
+          ctx.globalAlpha = 1;
+        } else {
+          ctx.fillStyle = ramp[2];
+          ctx.fillRect(x0, y0, TILE_VOXELS, TILE_VOXELS);
 
-        ctx.globalAlpha = checker ? 0.09 : 0.16;
-        ctx.fillStyle = ART[this.direction].ink;
-        ctx.fillRect(x0, y0, 16, 16);
-        ctx.globalAlpha = 0.48;
-        ctx.fillStyle = ramp[0];
-        ctx.fillRect(x0, y0 + TILE_VOXELS - 1, TILE_VOXELS, 1);
-        ctx.fillRect(x0 + TILE_VOXELS - 1, y0, 1, TILE_VOXELS);
+          ctx.globalAlpha = checker ? 0.09 : 0.16;
+          ctx.fillStyle = ART[this.direction].ink;
+          ctx.fillRect(x0, y0, 16, 16);
+          ctx.globalAlpha = 0.48;
+          ctx.fillStyle = ramp[0];
+          ctx.fillRect(x0, y0 + TILE_VOXELS - 1, TILE_VOXELS, 1);
+          ctx.fillRect(x0 + TILE_VOXELS - 1, y0, 1, TILE_VOXELS);
 
-        ctx.globalAlpha = 1;
+          ctx.globalAlpha = 1;
+        }
         for (const [dx, dy] of [
           [-1, 0],
           [1, 0],
@@ -351,6 +369,7 @@ export class GymVoxelRenderer {
           ctx.fillStyle = kind === 'rubber' ? ART[this.direction].ink : ART[this.direction].curb;
           ctx.fillRect(x0 + (dx > 0 ? 15 : 0), y0 + (dy > 0 ? 15 : 0), dx ? 1 : 16, dy ? 1 : 16);
         }
+        if (this.direction === 'club') continue;
         if (kind === 'rubber') {
           ctx.fillStyle = ramp[3];
           ctx.fillRect(x0 + 3, y0 + 4, 1, 1);
@@ -551,6 +570,14 @@ export class GymVoxelRenderer {
         end = side ? maxX : maxY;
       const band = (u: number, v: number, top: number, bottom: number, color: string, alpha = 1) =>
         drawScreenPoly(ctx, [q(u, top), q(v, top), q(v, bottom), q(u, bottom)], color, undefined, alpha);
+      if (this.direction === 'club') {
+        band(start, end, 0, -15, a.shade);
+        band(start, end, 0, -4, CLUB.cream);
+        band(start, end, -4, -6, CLUB.white);
+        band(start, end, -12, -15, CLUB.deep);
+        if (!side) band(start, end, 0, -15, a.ink, 0.18);
+        continue;
+      }
       band(start, end, 0, -16, a.ink);
       band(start, end, 0, -4, a.curb);
       band(start, end, -5, -13, a.base);
@@ -630,6 +657,7 @@ export class GymVoxelRenderer {
         ctx.restore();
       }
       drawScreenPoly(ctx, [start, end, p(length, z, 5), p(0, z, 5)], a.curb, a.ink);
+      if (direction === 'club') continue;
       for (let x = 8; x < length; x += 16)
         drawScreenPoly(
           ctx,
@@ -683,7 +711,7 @@ export class GymVoxelRenderer {
       this.gradedStrips = new WeakMap();
     }
     const density = ctx.getTransform().a;
-    ctx.imageSmoothingEnabled = false;
+    ctx.imageSmoothingEnabled = direction === 'club';
     backdrop(ctx, viewW, viewH, direction, timeMs);
 
     // 2. Chunky stratified diorama plinth under the whole neighborhood plot
@@ -728,7 +756,7 @@ export class GymVoxelRenderer {
       const shade = ctx.createLinearGradient(0, 0, side ? 0 : 12, side ? 12 : 0);
       shade.addColorStop(0, ART[direction].ink);
       shade.addColorStop(1, 'transparent');
-      ctx.globalAlpha = 0.54;
+      ctx.globalAlpha = direction === 'club' ? 0.32 : 0.54;
       ctx.fillStyle = shade;
       ctx.fillRect(0, 0, w, h);
     }
@@ -746,6 +774,7 @@ export class GymVoxelRenderer {
           : theme.lighting === 'golden'
             ? 0.3
             : 0.15;
+    if (direction === 'club') ctx.globalAlpha *= 0.55;
     for (let y = 7; y < h; y += 16) ctx.fillRect(0, y, w * 0.8, 13);
     ctx.restore();
     ctx.restore();
@@ -825,6 +854,9 @@ export class GymVoxelRenderer {
     // 8. Gather all 3D voxel stacks (interior stations + exterior cars/lamps/trees + avatars)
     interface StackRenderItem {
       stack: BakedVoxelStack;
+      station?: GymStation;
+      actor?: ClubActor;
+      prop?: ExteriorPropInstance;
       localYaw: number;
       depth: number;
       sx: number;
@@ -846,6 +878,7 @@ export class GymVoxelRenderer {
       const wy = (prop.ty + 0.5) * TILE_VOXELS;
       const proj = worldToScreen(wx, wy, -0.3, cam, viewW, viewH, yaw);
       items.push({
+        prop,
         stack: getExteriorPropStack(
           direction === 'toy' && prop.kind === 'street_tree' ? 'topiary' : prop.kind,
         ),
@@ -871,6 +904,7 @@ export class GymVoxelRenderer {
       const stats = projection.byStationId[station.id];
       const intensity = getStationIntensity(stats, projection, heatmapMetric);
       items.push({
+        station,
         stack: getStationVoxelStack(station.kind, station.variant ?? 'standard'),
         localYaw: -station.rotation * (Math.PI * 0.5),
         depth: proj.depth,
@@ -891,6 +925,7 @@ export class GymVoxelRenderer {
       const wy = (ghostStation.y + 0.5) * TILE_VOXELS;
       const proj = worldToScreen(wx, wy, 0, cam, viewW, viewH, yaw);
       items.push({
+        station: ghostStation,
         stack: getStationVoxelStack(ghostStation.kind, ghostStation.variant ?? 'standard'),
         localYaw: -ghostStation.rotation * (Math.PI * 0.5),
         depth: proj.depth + 0.5,
@@ -909,6 +944,11 @@ export class GymVoxelRenderer {
       const wy = (npc.y + 0.5) * TILE_VOXELS;
       const proj = worldToScreen(wx, wy, 0, cam, viewW, viewH, yaw);
       items.push({
+        actor: {
+          look: npc.appearance,
+          motion: npc.mode === 'train' && index !== 1 ? 'curl' : npc.mode,
+          phase: timeMs / (npc.mode === 'walk' ? 121 : 330) + index * 1.7,
+        },
         stack: getAvatarVoxelStack(
           npc.appearance,
           npc.mode === 'train' && index !== 1 ? 'curl' : npc.mode,
@@ -929,6 +969,11 @@ export class GymVoxelRenderer {
       const proj = worldToScreen(wx, wy, 0, cam, viewW, viewH, yaw);
       const avatarMode = avatarState.mode === 'train' ? 'train' : 'walk';
       items.push({
+        actor: {
+          look: playerAppearance,
+          motion: avatarMode,
+          phase: timeMs / (avatarMode === 'walk' ? 121 : 360),
+        },
         stack: getAvatarVoxelStack(playerAppearance, avatarMode, animToggle),
         localYaw: avatarState.facingLeft ? Math.PI * 0.5 : 0,
         depth: proj.depth + 2.2,
@@ -943,6 +988,8 @@ export class GymVoxelRenderer {
 
     items.sort((a, b) => a.depth - b.depth);
 
+    // The exploded view always shows the underlying voxel construction.
+    const club = direction === 'club' && cam.sliceSpread === 1;
     // 9. Cast ground shadow pass
     ctx.save();
     const pad = hasSurroundings ? PLOT_MARGIN_TILES * TILE_VOXELS : 0;
@@ -965,6 +1012,21 @@ export class GymVoxelRenderer {
     }
     for (const item of items) {
       if (item.alpha < 1) continue;
+      if (club) {
+        ctx.save();
+        ctx.translate(item.sx, item.sy);
+        ctx.scale(cam.zoom, cam.zoom * cam.squash);
+        const radius = item.actor ? 6 : item.stack.id === 'street_tree' ? 19 : item.stack.width * 0.66;
+        if (item.prop?.kind === 'street_tree') ctx.translate(4, 2);
+        const shadow = ctx.createRadialGradient(0, 0, 0, 0, 0, radius);
+        shadow.addColorStop(0, CLUB.deep);
+        shadow.addColorStop(1, 'transparent');
+        ctx.globalAlpha = 0.6;
+        ctx.fillStyle = shadow;
+        ctx.fillRect(-radius, -radius, radius * 2, radius * 2);
+        ctx.restore();
+        continue;
+      }
       const entry = this.getOrBakeYawEntry(
         item.stack,
         yaw + item.localYaw,
@@ -972,6 +1034,7 @@ export class GymVoxelRenderer {
         cam.sliceSpread,
         cam.zoom * density,
       );
+
       ctx.drawImage(
         entry.shadowCanvas,
         (Math.round(item.sx * density) - entry.offsetX) / density,
@@ -1003,6 +1066,18 @@ export class GymVoxelRenderer {
       ctx.restore();
     }
 
+    const drawClubModel = (item: StackRenderItem) => {
+      ctx.save();
+      ctx.translate(item.sx, item.sy);
+      ctx.scale(cam.zoom, cam.zoom);
+      ctx.globalAlpha = item.alpha;
+      const model = new ClubModel(ctx, yaw + item.localYaw, cam.squash);
+      if (item.actor) model.actor(item.actor);
+      else if (item.station) model.station(item.station);
+      else if (item.prop)
+        model.exterior(item.prop.kind, Math.abs(Math.round(item.prop.tx * 7 + item.prop.ty * 11)));
+      ctx.restore();
+    };
     const drawItem = (item: StackRenderItem) => {
       if (item.pulseColor) {
         const ring = pulsePhase / (Math.PI * 2);
@@ -1024,22 +1099,26 @@ export class GymVoxelRenderer {
         ctx.restore();
       }
 
-      const entry = this.getOrBakeYawEntry(
-        item.stack,
-        yaw + item.localYaw,
-        cam.squash,
-        cam.sliceSpread,
-        cam.zoom * density,
-      );
+      const entry = club
+        ? null
+        : this.getOrBakeYawEntry(
+            item.stack,
+            yaw + item.localYaw,
+            cam.squash,
+            cam.sliceSpread,
+            cam.zoom * density,
+          );
       ctx.save();
       ctx.globalAlpha = item.alpha;
-      ctx.drawImage(
-        entry.canvas,
-        (Math.round(item.sx * density) - entry.offsetX) / density,
-        (Math.round(item.sy * density) - entry.offsetY) / density,
-        entry.canvas.width / density,
-        entry.canvas.height / density,
-      );
+      if (!entry) drawClubModel(item);
+      else
+        ctx.drawImage(
+          entry.canvas,
+          (Math.round(item.sx * density) - entry.offsetX) / density,
+          (Math.round(item.sy * density) - entry.offsetY) / density,
+          entry.canvas.width / density,
+          entry.canvas.height / density,
+        );
       if (item.castsLightPool && (direction === 'dusk' || theme.lighting === 'night')) {
         const street = item.stack.id === 'street_lamp';
         const lift =
@@ -1072,7 +1151,7 @@ export class GymVoxelRenderer {
             direction === 'dusk' ? 0.16 : 0.07,
           );
       }
-      if (entry.emissiveCanvas) {
+      if (entry?.emissiveCanvas) {
         ctx.globalCompositeOperation = 'lighter';
         ctx.globalAlpha =
           (direction === 'dusk' ? 0.46 : direction === 'print' ? 0.06 : 0.26) *
@@ -1123,7 +1202,7 @@ export class GymVoxelRenderer {
       const headTopY = item.sy - 23 * Math.sqrt(1 - cam.squash ** 2) * cam.zoom * cam.sliceSpread;
 
       if (item.showPlumbob) {
-        drawSimsPlumbob(ctx, item.sx, headTopY - 12, plumbobMood, timeMs);
+        drawSimsPlumbob(ctx, item.sx, headTopY - 12 - (club ? cam.zoom * 5 : 0), plumbobMood, timeMs);
       }
 
       const bubbleText =

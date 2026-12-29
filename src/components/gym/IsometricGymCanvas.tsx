@@ -78,7 +78,7 @@ export function IsometricGymCanvas({
   const npcTickRef = useRef<number>(0);
   const lastGymIdRef = useRef<string>(gym.id);
 
-  const [direction, setDirection] = useState<ArtDirection>('storybook');
+  const [direction, setDirection] = useState<ArtDirection>('club');
   const [autoRotate, setAutoRotate] = useState<boolean>(false);
   const [explodedSlices, setExplodedSlices] = useState<boolean>(false);
   const [hoveredTile, setHoveredTile] = useState<{ x: number; y: number } | null>(null);
@@ -316,7 +316,7 @@ export function IsometricGymCanvas({
     onSelectStation(hit?.id ?? null);
   };
 
-  // Render the same simulation tick in all four styles on demand. This avoids
+  // Render the same simulation tick in each style on demand. This avoids
   // running additional animation loops or persisting any workout data.
   const compareDirections = () => {
     const dialog = compareRef.current,
@@ -358,7 +358,9 @@ export function IsometricGymCanvas({
     <div className="flex flex-col border-2 border-edge-strong bg-surface-base">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-edge-strong bg-surface-raised px-3 py-2">
         <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
-          <Badge accent="primary">VOXEL STACK · 360°</Badge>
+          <Badge accent="primary">
+            {direction === 'club' && !explodedSlices ? 'CLUB SIM' : 'VOXEL STACK'} · 360°
+          </Badge>
           <span className="text-content-muted">
             {gym.grid.width}×{gym.grid.height} · Q/E turn · Shift+drag orbit
           </span>
@@ -486,13 +488,13 @@ export function IsometricGymCanvas({
             Close
           </Button>
         </div>
-        <div className="grid gap-2 sm:grid-cols-2">
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
           {ART_DIRECTIONS.map(({ id, name, description }) => (
             <button
               key={id}
               type="button"
               aria-pressed={direction === id}
-              className="border border-edge-subtle bg-surface-raised text-left hover:border-edge-strong aria-pressed:border-accent-primary"
+              className="border border-edge-subtle bg-surface-raised text-left first:sm:col-span-2 first:lg:row-span-2 hover:border-edge-strong aria-pressed:border-accent-primary"
               onClick={() => {
                 setDirection(id);
                 compareRef.current?.close();

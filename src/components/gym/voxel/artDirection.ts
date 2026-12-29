@@ -20,6 +20,7 @@ function printInk(r: number, g: number, b: number, value: number) {
 
 // Applied once to a texture or a strip of slices, never to the full viewport.
 export function finishSurface(ctx: CanvasRenderingContext2D, direction: ArtDirection, sprite = false) {
+  if (direction === 'club' && !sprite) return;
   const { width, height } = ctx.canvas;
   const image = ctx.getImageData(0, 0, width, height);
   const data = image.data;
@@ -31,6 +32,10 @@ export function finishSurface(ctx: CanvasRenderingContext2D, direction: ArtDirec
     const value = (r * 2 + g * 3 + b) / 6;
     if (direction === 'print') {
       data.set(pigments[printInk(r, g, b, value)], i);
+    } else if (direction === 'club') {
+      data[i] = r * 1.08 + 7;
+      data[i + 1] = g * 1.06 + 12;
+      data[i + 2] = b + 15;
     } else if (direction === 'storybook') {
       data[i] = r * 0.94 + 22;
       data[i + 1] = g * 0.9 + 12;
@@ -63,7 +68,13 @@ export function backdrop(
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, w, h);
   ctx.save();
-  if (direction === 'print') {
+  if (direction === 'club') {
+    const glow = ctx.createRadialGradient(w * 0.4, h * 0.33, 0, w * 0.4, h * 0.33, w * 0.66);
+    glow.addColorStop(0, art.curb);
+    glow.addColorStop(1, art.curb + '00');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, w, h);
+  } else if (direction === 'print') {
     ctx.fillStyle = art.ink;
     ctx.globalAlpha = 0.18;
     for (let y = 0; y < h; y += 9) for (let x = (y % 2) * 4; x < w; x += 9) ctx.fillRect(x, y, 1, 1);

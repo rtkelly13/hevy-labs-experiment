@@ -54,7 +54,7 @@ interface VariantPaletteSwap {
   accent: GymMaterialId;
 }
 
-const VARIANT_SWAPS: Record<StationVariant, VariantPaletteSwap> = {
+export const VARIANT_SWAPS: Record<StationVariant, VariantPaletteSwap> = {
   standard: { iron: M.IRON, chrome: M.CHROME, leather: M.LEATHER, accent: M.PLATE_RED },
   pro_steel: { iron: M.CHROME, chrome: M.WATER_WHITE, leather: M.PLATE_BLUE, accent: M.PLATE_BLUE },
   retro_gold: { iron: M.BRASS, chrome: M.CHROME, leather: M.WOOD, accent: M.PLATE_YELLOW },
@@ -463,7 +463,7 @@ function buildStationGrid(kind: StationKind): VoxelGrid {
   }
 }
 
-function skinMaterialFor(skin: LifterAppearance['skin']): GymMaterialId {
+export function skinMaterialFor(skin: LifterAppearance['skin']): GymMaterialId {
   switch (skin) {
     case 'light':
       return M.SKIN_LIGHT;
@@ -479,7 +479,7 @@ function skinMaterialFor(skin: LifterAppearance['skin']): GymMaterialId {
   }
 }
 
-function hairMaterialFor(hair: LifterAppearance['hair']): GymMaterialId {
+export function hairMaterialFor(hair: LifterAppearance['hair']): GymMaterialId {
   switch (hair) {
     case 'ginger':
       return M.HAIR_GINGER;
@@ -494,7 +494,7 @@ function hairMaterialFor(hair: LifterAppearance['hair']): GymMaterialId {
   }
 }
 
-function outfitMaterialFor(outfit: LifterAppearance['outfit']): GymMaterialId {
+export function outfitMaterialFor(outfit: LifterAppearance['outfit']): GymMaterialId {
   switch (outfit) {
     case 'crimson':
       return M.LEATHER;

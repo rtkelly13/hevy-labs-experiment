@@ -1,6 +1,7 @@
 import type { GymTheme } from '@/lib/gym/schema';
 import {
   ART,
+  CLUB,
   EXTERIOR_COLORS,
   GYM_ACCENT_COLORS,
   LIGHTING_MOOD_THEMES,
@@ -41,6 +42,94 @@ export function wallTexture(
   };
   const white = WORLD_CHROME_COLORS.bubbleBg;
   const face = windowWall ? wall.wallLeft : wall.wallRight;
+  if (direction === 'club') {
+    const trim = theme.accent === 'cobalt' ? CLUB.teal : accent;
+    const gradient = c.createLinearGradient(0, 0, 0, 36);
+    gradient.addColorStop(0, CLUB.white);
+    gradient.addColorStop(1, CLUB.mint);
+    box(gradient, 0, 0, length, 36);
+    box(face, 0, 0, length, 36, theme.wallStyle === 'slate' ? 0.07 : 0.36);
+    box(trim, 0, 28, length, 8);
+    box(CLUB.deep, 0, 34, length, 2);
+    box(CLUB.white, 0, 27, length, 1);
+    if (windowWall) {
+      const n = Math.max(2, Math.round(length / 38));
+      for (let i = 0; i < n; i++) {
+        const pitch = (length - 6) / n,
+          x = 5 + i * pitch,
+          w = pitch - 4;
+        const sky = c.createLinearGradient(0, 4, 0, 29);
+        sky.addColorStop(0, night ? a.pane : LIGHTING_MOOD_THEMES[theme.lighting].windowSky);
+        sky.addColorStop(1, night ? CLUB.mint : CLUB.white);
+        c.save();
+        c.shadowColor = CLUB.deep;
+        c.shadowBlur = 5;
+        c.shadowOffsetY = 3;
+        c.fillStyle = CLUB.white;
+        c.beginPath();
+        c.roundRect(x - 1, 3, w + 2, 28, 3);
+        c.fill();
+        c.restore();
+        c.save();
+        c.beginPath();
+        c.roundRect(x, 4, w, 25, 2);
+        c.clip();
+        box(sky, x, 4, w, 25);
+        for (let k = 0; k < 7; k++) {
+          c.fillStyle = k % 2 ? CLUB.teal : CLUB.mint;
+          c.beginPath();
+          c.arc(x + (k * w) / 6, 30, 4 + ((k * 7 + i) % 6), 0, Math.PI * 2);
+          c.fill();
+        }
+        c.save();
+        c.transform(1, 0, -0.55, 1, 10, 0);
+        box(CLUB.white, x + w * 0.32, 3, 4, 30, 0.36);
+        box(CLUB.white, x + w * 0.32 + 6, 3, 1.4, 30, 0.55);
+        c.restore();
+        box(CLUB.white, x + w / 2 - 1, 3, 1.4, 30);
+        box(CLUB.white, x, 10, w, 1.2);
+        c.restore();
+      }
+    } else {
+      // Painted mural and a backlit studio wordmark.
+      for (const s of [-1, 1]) {
+        const edge = s < 0 ? 0 : length;
+        for (const [radius, colour] of [
+          [39, trim],
+          [32, CLUB.gold],
+          [24, CLUB.coral],
+        ] as const) {
+          c.fillStyle = colour;
+          c.beginPath();
+          c.arc(edge, 34, radius, 0, Math.PI * 2);
+          c.fill();
+        }
+        if (length > 125) {
+          c.strokeStyle = trim;
+          c.lineWidth = 2.6;
+          c.lineCap = 'round';
+          for (let i = 0; i < 3; i++) {
+            const x = edge - s * (41 + 6 * i);
+            c.beginPath();
+            c.moveTo(x, 19);
+            c.lineTo(x + 5, 10);
+            c.stroke();
+          }
+        }
+      }
+      const width = Math.min(length * 0.54, 75);
+      c.fillStyle = CLUB.deep;
+      c.beginPath();
+      c.roundRect((length - width) / 2, 4, width, 21, 10.5);
+      c.fill();
+      c.fillStyle = CLUB.white;
+      c.font = '900 italic 15px sans-serif';
+      c.textAlign = 'center';
+      c.fillText('HEVY', length * 0.5, 20, width - 8);
+    }
+    box(CLUB.deep, 0, 0, length, 1.3, 0.22);
+    return canvas;
+  }
   box(face, 0, 0, length, 36);
   box(
     direction === 'storybook' ? a.curb : a.shade,

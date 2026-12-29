@@ -274,6 +274,11 @@ export function hexToRgb(hex: string): [number, number, number] {
 }
 
 export const ART_DIRECTIONS = [
+  {
+    id: 'club',
+    name: 'Club Sim',
+    description: 'Curved frames, animated lifters and bright studio interiors',
+  },
   { id: 'storybook', name: 'Storybook', description: 'Warm stone, timber and soft lavender shadows' },
   { id: 'print', name: 'Ink Print', description: 'Flat pigment, crosshatching and ink contours' },
   { id: 'toy', name: 'Toybox', description: 'Bright enamel, edge highlights and rounded topiary' },
@@ -282,6 +287,18 @@ export const ART_DIRECTIONS = [
 export type ArtDirection = (typeof ART_DIRECTIONS)[number]['id'];
 
 export const ART = {
+  club: {
+    sky: '#83bfc4',
+    horizon: '#d9e8c5',
+    ink: '#263f54',
+    curb: '#fff5d9',
+    base: '#71a4a8',
+    road: '#667c88',
+    timber: '#ec8e54',
+    light: '#ffe19e',
+    shade: '#70a0a1',
+    pane: '#57b9cc',
+  },
   storybook: {
     sky: '#94b9be',
     horizon: '#ffdbb0',
@@ -344,3 +361,15 @@ export const PRINT_INKS = [
   '#539e9a',
   '#e67451',
 ] as const;
+
+export const CLUB = {
+  white: '#fffdf4',
+  cream: '#f6e8cb',
+  mint: '#bde4cd',
+  teal: '#128f92',
+  deep: '#185669',
+  glass: '#92e0e9',
+  coral: '#ff724d',
+  gold: '#ffc955',
+  floor: { wood: '#efbc86', turf: '#76bb8b', rubber: '#a2b6c2', concrete: '#d0d8d4', mat: '#68c3c4' },
+} as const;

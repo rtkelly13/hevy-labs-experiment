@@ -30,7 +30,7 @@ export const LAB_EXPERIMENTS: readonly LabExperiment[] = [
     status: 'candidate',
     requiredScopes: ['read-workout', 'read-routine'],
     summary:
-      'Isometric gym builder with four art directions, open .gym.json interchange format, Hevy station heatmaps, A* workout replay, and Community Gym Atlas map.',
+      'Isometric gym builder with five art directions, open .gym.json interchange format, Hevy station heatmaps, A* workout replay, and Community Gym Atlas map.',
   },
   {
     id: 'explorer',
