@@ -141,6 +141,9 @@ export interface TopDownPalette {
   hazardDark: string;
   shadow: string;
   shadowStrong: string;
+  // Unified directional cast shadows (soft neutral warm-slate) & wall ambient occlusion
+  castShadow: string;
+  wallAo: string;
   treeCanopyOuter: string;
   treeCanopyMid: string;
   treeCanopyLight: string;
@@ -289,8 +292,10 @@ export const TOPDOWN_PALETTES: Record<TopDownTheme, TopDownPalette> = {
     industrialSeam: '#9A978E',
     hazardYellow: '#D4A12A',
     hazardDark: '#30353D',
-    shadow: 'rgba(18, 22, 28, 0.22)',
-    shadowStrong: 'rgba(12, 16, 22, 0.34)',
+    shadow: 'rgba(58, 52, 44, 0.20)',
+    shadowStrong: 'rgba(48, 42, 36, 0.30)',
+    castShadow: '#4A443C',
+    wallAo: '#3E3A33',
     treeCanopyOuter: '#4D6A3B',
     treeCanopyMid: '#68894B',
     treeCanopyLight: '#89AA63',
@@ -435,8 +440,10 @@ export const TOPDOWN_PALETTES: Record<TopDownTheme, TopDownPalette> = {
     industrialSeam: '#263444',
     hazardYellow: '#C99630',
     hazardDark: '#10151C',
-    shadow: 'rgba(4, 7, 12, 0.42)',
-    shadowStrong: 'rgba(2, 4, 8, 0.62)',
+    shadow: 'rgba(16, 26, 40, 0.34)',
+    shadowStrong: 'rgba(10, 18, 30, 0.48)',
+    castShadow: '#2E4256',
+    wallAo: '#243341',
     treeCanopyOuter: '#1E3A30',
     treeCanopyMid: '#284D3F',
     treeCanopyLight: '#366553',

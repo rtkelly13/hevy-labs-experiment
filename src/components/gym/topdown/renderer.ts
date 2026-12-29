@@ -170,6 +170,89 @@ function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
 }
 
+// Unified directional sunlight: the sun is placed to the north-west so every
+// architectural cast shadow falls toward the south-east at a fixed 35° angle
+// east of due south. Building, walls, stations, vehicles and trees all share
+// this single vector for one coherent tactile light source.
+const CAST_SHADOW_AZIMUTH_DEG = 35;
+
+function castShadowUnit(): { x: number; y: number } {
+  const rad = (CAST_SHADOW_AZIMUTH_DEG * Math.PI) / 180;
+  // Screen space: +x = east (right), +y = south (down).
+  return { x: Math.sin(rad), y: Math.cos(rad) };
+}
+
+function drawRectCastShadow(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  castLen: number,
+  palette: TopDownPalette,
+): void {
+  const { x: ux, y: uy } = castShadowUnit();
+  const ox = ux * castLen;
+  const oy = uy * castLen;
+  // Feathered along the cast vector: densest where it leaves the south-east
+  // faces of the mass, dissolving to nothing at full extent (never harsh black).
+  const startX = x + w;
+  const startY = y + h;
+  const grad = ctx.createLinearGradient(startX, startY, startX + ox, startY + oy);
+  grad.addColorStop(0, withAlpha(palette.castShadow, 0.2));
+  grad.addColorStop(0.55, withAlpha(palette.castShadow, 0.12));
+  grad.addColorStop(1, withAlpha(palette.castShadow, 0));
+  ctx.fillStyle = grad;
+  ctx.fillRect(x + ox, y + oy, w, h);
+}
+
+function drawBlobCastShadow(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  radius: number,
+  castLen: number,
+  peakAlpha: number,
+  palette: TopDownPalette,
+): void {
+  const { x: ux, y: uy } = castShadowUnit();
+  const ox = ux * castLen;
+  const oy = uy * castLen;
+  const grad = ctx.createRadialGradient(cx + ox, cy + oy, radius * 0.05, cx + ox, cy + oy, radius);
+  grad.addColorStop(0, withAlpha(palette.castShadow, peakAlpha));
+  grad.addColorStop(0.6, withAlpha(palette.castShadow, peakAlpha * 0.55));
+  grad.addColorStop(1, withAlpha(palette.castShadow, 0));
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(cx + ox, cy + oy, radius, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawVehicleAt(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  lengthPx: number,
+  angleRad: number,
+  bodyColorIndex: number,
+  palette: TopDownPalette,
+): void {
+  drawBlobCastShadow(ctx, cx, cy, lengthPx * 0.58, lengthPx * 0.3, 0.17, palette);
+  drawTopDownCar(ctx, cx, cy, lengthPx, angleRad, bodyColorIndex, palette);
+}
+
+function drawTreeAt(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  radiusPx: number,
+  seed: number,
+  palette: TopDownPalette,
+): void {
+  drawBlobCastShadow(ctx, cx, cy, radiusPx * 1.02, radiusPx * 0.85, 0.18, palette);
+  drawTopDownTree(ctx, cx, cy, radiusPx, seed, palette);
+}
+
 export function computeSingleLevelTransform(
   params: ComputeSingleLevelTransformParams,
 ): SingleLevelTransform {
@@ -617,9 +700,8 @@ function drawSiteApron(
   const bh = gridH * tilePx;
 
   if (style === 'minimal') {
-    // Crisp architectural cast shadow only
-    ctx.fillStyle = palette.shadow;
-    ctx.fillRect(originX + tilePx * 0.22, originY + tilePx * 0.26, bw, bh);
+    // Unified 35° SE architectural cast shadow only
+    drawRectCastShadow(ctx, originX, originY, bw, bh, tilePx * 0.5, palette);
     return;
   }
 
@@ -699,7 +781,7 @@ function drawSiteApron(
       ctx.stroke();
       // Park realistic top-down sedans in selected bays
       if (stallIdx % 3 === 1 && sx + stallW < northEnd) {
-        drawTopDownCar(
+        drawVehicleAt(
           ctx,
           sx + stallW * 0.5 - skew * 0.5,
           northY - stallD * 0.52,
@@ -731,7 +813,7 @@ function drawSiteApron(
       ctx.lineTo(sx + skew, southY + stallD);
       ctx.stroke();
       if (stallIdx % 2 === 0 && sx + stallW < originX + bw - tilePx * 0.3) {
-        drawTopDownCar(
+        drawVehicleAt(
           ctx,
           sx + stallW * 0.5 + skew * 0.45,
           southY + stallD * 0.52,
@@ -792,7 +874,7 @@ function drawSiteApron(
       ctx.strokeStyle = palette.curb;
       ctx.lineWidth = 0.8;
       ctx.stroke();
-      drawTopDownTree(ctx, tx, ty, tr, seed, palette);
+      drawTreeAt(ctx, tx, ty, tr, seed, palette);
     }
   } else if (style === 'city_street') {
     ctx.fillStyle = palette.sidewalk;
@@ -841,11 +923,11 @@ function drawSiteApron(
     for (let i = 0; i < 4; i++) {
       ctx.fillRect(originX + tilePx * 0.2, roadY + tilePx * (0.14 + i * 0.24), tilePx * 0.7, tilePx * 0.12);
     }
-    drawTopDownCar(ctx, originX + bw * 0.42, roadY + tilePx * 0.42, tilePx * 1.2, 0, 0, palette);
-    drawTopDownCar(ctx, originX + bw * 0.78, roadY + tilePx * 0.42, tilePx * 1.2, 0, 1, palette);
+    drawVehicleAt(ctx, originX + bw * 0.42, roadY + tilePx * 0.42, tilePx * 1.2, 0, 0, palette);
+    drawVehicleAt(ctx, originX + bw * 0.78, roadY + tilePx * 0.42, tilePx * 1.2, 0, 1, palette);
     drawBikeRack(ctx, originX + tilePx * 1.4, originY + bh + walkMargin * 0.5, tilePx * 1.1, tilePx * 0.36, 0, 5, palette);
-    drawTopDownTree(ctx, originX - walkMargin * 0.6, originY + bh * 0.25, tilePx * 0.52, 7, palette);
-    drawTopDownTree(ctx, originX + bw + walkMargin * 0.65, originY + bh * 0.7, tilePx * 0.54, 8, palette);
+    drawTreeAt(ctx, originX - walkMargin * 0.6, originY + bh * 0.25, tilePx * 0.52, 7, palette);
+    drawTreeAt(ctx, originX + bw + walkMargin * 0.65, originY + bh * 0.7, tilePx * 0.54, 8, palette);
   } else if (style === 'suburban_garden') {
     ctx.fillStyle = palette.lawn;
     ctx.fillRect(clipX, clipY, clipW, clipH);
@@ -867,12 +949,12 @@ function drawSiteApron(
     // Stone garden walkway & driveway
     ctx.fillStyle = palette.sidewalk;
     ctx.fillRect(originX + bw * 0.42, originY + bh, tilePx * 1.3, clipY + clipH - (originY + bh));
-    drawTopDownCar(ctx, originX + bw * 0.85, originY + bh + tilePx * 0.85, tilePx * 1.15, Math.PI * 0.5, 2, palette);
+    drawVehicleAt(ctx, originX + bw * 0.85, originY + bh + tilePx * 0.85, tilePx * 1.15, Math.PI * 0.5, 2, palette);
 
     // Garden trees
-    drawTopDownTree(ctx, originX - tilePx * 0.75, originY + tilePx * 0.6, tilePx * 0.65, 11, palette);
-    drawTopDownTree(ctx, originX + bw + tilePx * 0.75, originY + tilePx * 1.2, tilePx * 0.6, 12, palette);
-    drawTopDownTree(ctx, originX - tilePx * 0.7, originY + bh - tilePx * 0.5, tilePx * 0.56, 13, palette);
+    drawTreeAt(ctx, originX - tilePx * 0.75, originY + tilePx * 0.6, tilePx * 0.65, 11, palette);
+    drawTreeAt(ctx, originX + bw + tilePx * 0.75, originY + tilePx * 1.2, tilePx * 0.6, 12, palette);
+    drawTreeAt(ctx, originX - tilePx * 0.7, originY + bh - tilePx * 0.5, tilePx * 0.56, 13, palette);
   } else if (style === 'industrial_yard') {
     ctx.fillStyle = palette.industrialLot;
     ctx.fillRect(clipX, clipY, clipW, clipH);
@@ -909,12 +991,11 @@ function drawSiteApron(
       ctx.lineTo(sx - tilePx * 0.2, hzY + hzH);
       ctx.stroke();
     }
-    drawTopDownCar(ctx, originX + tilePx * 1.4, originY + bh + tilePx * 0.72, tilePx * 1.25, 0, 3, palette);
+    drawVehicleAt(ctx, originX + tilePx * 1.4, originY + bh + tilePx * 0.72, tilePx * 1.25, 0, 3, palette);
   }
 
-  // Building footprint cast shadow onto site apron
-  ctx.fillStyle = palette.shadow;
-  ctx.fillRect(originX + tilePx * 0.2, originY + tilePx * 0.24, bw, bh);
+  // Building footprint cast shadow onto site apron (unified 35° SE, soft)
+  drawRectCastShadow(ctx, originX, originY, bw, bh, tilePx * 0.52, palette);
 
   ctx.restore();
 }
@@ -1349,6 +1430,13 @@ function drawHeatmapBlooms(
     ctx.globalCompositeOperation = 'screen';
   }
 
+  // Clip heat blooms strictly to the building interior footprint so their
+  // radial glow never bleeds across structural perimeter walls onto the
+  // exterior sidewalk / site apron.
+  ctx.beginPath();
+  ctx.rect(originX, originY, level.grid.width * tilePx, level.grid.height * tilePx);
+  ctx.clip();
+
   for (const station of level.stations) {
     const stats = projection.byStationId[station.id];
     const intensity = getStationIntensity(stats, projection, metric);
@@ -1411,6 +1499,131 @@ function drawHeatmapBlooms(
   }
 
   ctx.restore();
+}
+
+function drawWallAoAndShadows(
+  ctx: CanvasRenderingContext2D,
+  level: GymLevel,
+  transform: SingleLevelTransform,
+  palette: TopDownPalette,
+): void {
+  const { originX, originY, tilePx } = transform;
+  const gw = level.grid.width;
+  const gh = level.grid.height;
+  const bw = gw * tilePx;
+  const bh = gh * tilePx;
+  const intThick = Math.max(2.6, tilePx * 0.14);
+
+  ctx.save();
+
+  // Interior ambient-occlusion ring hugging the structural perimeter wall,
+  // fading from the inside face of the wall into each room so rooms read
+  // recessed and grounded rather than as a flat sticker.
+  const aoDepth = Math.max(6, tilePx * 0.42);
+  const aoNone = withAlpha(palette.wallAo, 0);
+
+  let grad = ctx.createLinearGradient(0, originY, 0, originY + aoDepth);
+  grad.addColorStop(0, withAlpha(palette.wallAo, 0.26));
+  grad.addColorStop(1, aoNone);
+  ctx.fillStyle = grad;
+  ctx.fillRect(originX, originY, bw, aoDepth);
+
+  grad = ctx.createLinearGradient(0, originY + bh, 0, originY + bh - aoDepth);
+  grad.addColorStop(0, withAlpha(palette.wallAo, 0.26));
+  grad.addColorStop(1, aoNone);
+  ctx.fillStyle = grad;
+  ctx.fillRect(originX, originY + bh - aoDepth, bw, aoDepth);
+
+  grad = ctx.createLinearGradient(originX, 0, originX + aoDepth, 0);
+  grad.addColorStop(0, withAlpha(palette.wallAo, 0.26));
+  grad.addColorStop(1, aoNone);
+  ctx.fillStyle = grad;
+  ctx.fillRect(originX, originY, aoDepth, bh);
+
+  grad = ctx.createLinearGradient(originX + bw, 0, originX + bw - aoDepth, 0);
+  grad.addColorStop(0, withAlpha(palette.wallAo, 0.26));
+  grad.addColorStop(1, aoNone);
+  ctx.fillStyle = grad;
+  ctx.fillRect(originX + bw - aoDepth, originY, aoDepth, bh);
+
+  // Ambient-occlusion bands hugging solid & wet interior walls, plus a soft
+  // 35° SE cast offset of the wall mass so structural walls shade the floor.
+  const walls: readonly GymWallSegment[] = level.walls ?? [];
+  const aoBand = Math.max(5, intThick * 2.6);
+  const { x: ux, y: uy } = castShadowUnit();
+  for (const wall of walls) {
+    if (wall.kind === 'glass') continue;
+    const x1 = originX + wall.x1 * tilePx;
+    const y1 = originY + wall.y1 * tilePx;
+    const x2 = originX + wall.x2 * tilePx;
+    const y2 = originY + wall.y2 * tilePx;
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const len = Math.hypot(dx, dy);
+    if (len < 0.001) continue;
+
+    // Directional cast of the wall body toward the south-east.
+    ctx.strokeStyle = withAlpha(palette.castShadow, 0.13);
+    ctx.lineWidth = intThick * 0.95;
+    ctx.lineCap = 'square';
+    ctx.beginPath();
+    ctx.moveTo(x1 + ux * intThick * 0.85, y1 + uy * intThick * 0.85);
+    ctx.lineTo(x2 + ux * intThick * 0.85, y2 + uy * intThick * 0.85);
+    ctx.stroke();
+
+    // AO gradient band perpendicular to the wall, strongest at the wall face.
+    const mx = (x1 + x2) * 0.5;
+    const my = (y1 + y2) * 0.5;
+    const band = ctx.createLinearGradient(0, -aoBand, 0, aoBand);
+    band.addColorStop(0, aoNone);
+    band.addColorStop(0.5, withAlpha(palette.wallAo, wall.kind === 'wet' ? 0.3 : 0.24));
+    band.addColorStop(1, aoNone);
+    ctx.save();
+    ctx.translate(mx, my);
+    ctx.rotate(Math.atan2(dy, dx));
+    ctx.fillStyle = band;
+    ctx.fillRect(-len * 0.5, -aoBand, len, aoBand * 2);
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+function drawStationCastShadows(
+  ctx: CanvasRenderingContext2D,
+  level: GymLevel,
+  transform: SingleLevelTransform,
+  palette: TopDownPalette,
+  floorMatrix: FloorKind[][],
+): void {
+  const { originX, originY, tilePx } = transform;
+  const { x: ux, y: uy } = castShadowUnit();
+  const len = Math.max(2.5, tilePx * 0.3);
+  const ox = ux * len;
+  const oy = uy * len;
+  const r = Math.max(3, tilePx * 0.44);
+
+  for (const station of level.stations) {
+    // Keep the lap-pool water crisp: no ground shadow inside water tiles.
+    const insidePoolWater =
+      station.y >= 0 &&
+      station.y < floorMatrix.length &&
+      station.x >= 0 &&
+      station.x < (floorMatrix[0]?.length ?? 0) &&
+      floorMatrix[station.y][station.x] === 'pool_water';
+    if (insidePoolWater) continue;
+
+    const cx = originX + (station.x + 0.5) * tilePx;
+    const cy = originY + (station.y + 0.5) * tilePx;
+    const grad = ctx.createRadialGradient(cx + ox, cy + oy, r * 0.08, cx + ox, cy + oy, r);
+    grad.addColorStop(0, withAlpha(palette.castShadow, 0.2));
+    grad.addColorStop(0.55, withAlpha(palette.castShadow, 0.11));
+    grad.addColorStop(1, withAlpha(palette.castShadow, 0));
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(cx + ox, cy + oy, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
 }
 
 function drawArchitecturalWallsAndDoors(
@@ -1494,9 +1707,9 @@ function drawArchitecturalWallsAndDoors(
     }
   }
 
-  // Crisp exterior wall outline
+  // Crisp exterior wall outline — heaviest ink line in the hierarchy
   ctx.strokeStyle = palette.wallStroke;
-  ctx.lineWidth = Math.max(0.8, tilePx * 0.028);
+  ctx.lineWidth = Math.max(1.1, tilePx * 0.05);
   ctx.strokeRect(originX - extThick * 0.5, originY - extThick * 0.5, bw + extThick, bh + extThick);
 
   // 2. Interior architectural walls[]
@@ -2643,12 +2856,14 @@ function renderLevelContent(
     drawSiteApron(ctx, transform, surroundings, palette);
   } else {
     // Subtle architectural slab shadow for non-ground levels or all-floors tiles
-    ctx.fillStyle = palette.shadow;
-    ctx.fillRect(
-      transform.originX + transform.tilePx * 0.16,
-      transform.originY + transform.tilePx * 0.2,
+    drawRectCastShadow(
+      ctx,
+      transform.originX,
+      transform.originY,
       transform.gridW * transform.tilePx,
       transform.gridH * transform.tilePx,
+      transform.tilePx * 0.4,
+      palette,
     );
   }
 
@@ -2660,6 +2875,10 @@ function renderLevelContent(
 
   // 1. Floor material tiles + full multi-lane lap pool + atrium void cutouts
   drawFloors(ctx, level, floorMatrix, transform, palette, timeSec, reducedMotion, hasUnderlayImage);
+
+  // 1b. Unified 35° SE architectural cast shadows & interior wall ambient occlusion
+  drawWallAoAndShadows(ctx, level, transform, palette);
+  drawStationCastShadows(ctx, level, transform, palette, floorMatrix);
 
   // 2. Optional tracing underlay photo behind walls & equipment
   if (params.underlay && hasUnderlayImage) {
