@@ -12,8 +12,17 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import type { GymHevyProjection, HeatmapMetric } from '@/lib/gym/mapper';
+import type { LifterAppearance, SimsStatusReport } from '@/lib/gym/motives';
+import { createAmbientNpcs, stepAmbientNpcs, type AmbientNpc } from '@/lib/gym/npcSim';
 import type { AvatarFrameState } from '@/lib/gym/replay';
-import type { FloorKind, GymSpec, GymStation, StationKind, StationRotation } from '@/lib/gym/schema';
+import type {
+  FloorKind,
+  GymSpec,
+  GymStation,
+  StationKind,
+  StationRotation,
+  StationVariant,
+} from '@/lib/gym/schema';
 import {
   createGymCamera,
   getEffectiveYaw,
@@ -28,7 +37,7 @@ import { GymVoxelRenderer } from './voxel/renderer';
 
 export type BuilderTool =
   | { kind: 'select' }
-  | { kind: 'station'; stationKind: StationKind; rotation: StationRotation }
+  | { kind: 'station'; stationKind: StationKind; rotation: StationRotation; variant: StationVariant }
   | { kind: 'floor'; floorKind: FloorKind }
   | { kind: 'erase' };
 
@@ -42,6 +51,9 @@ export interface IsometricGymCanvasProps {
   builderTool: BuilderTool;
   onTileAction?: (x: number, y: number) => void;
   avatarState?: AvatarFrameState | null;
+  playerAppearance: LifterAppearance;
+  plumbobMood: SimsStatusReport['plumbobMood'];
+  ambientNpcsEnabled?: boolean;
   highlightPath?: ReadonlyArray<{ x: number; y: number }>;
   livePulseEnabled?: boolean;
 }
@@ -56,6 +68,9 @@ export function IsometricGymCanvas({
   builderTool,
   onTileAction,
   avatarState = null,
+  playerAppearance,
+  plumbobMood,
+  ambientNpcsEnabled = true,
   highlightPath = [],
   livePulseEnabled = false,
 }: IsometricGymCanvasProps) {
@@ -65,6 +80,8 @@ export function IsometricGymCanvas({
   const cameraRef = useRef<VoxelCameraState>(
     createGymCamera(gym.grid.width, gym.grid.height),
   );
+  const npcsRef = useRef<AmbientNpc[]>(createAmbientNpcs(gym));
+  const npcTickRef = useRef<number>(0);
   const lastGymIdRef = useRef<string>(gym.id);
 
   const [autoRotate, setAutoRotate] = useState<boolean>(false);
@@ -83,13 +100,13 @@ export function IsometricGymCanvas({
     lastY: number;
   }>({ active: false, mode: 'pan', moved: false, lastX: 0, lastY: 0 });
 
-  // Re-center camera when switching to a different gym in the Atlas
   useEffect(() => {
     if (lastGymIdRef.current !== gym.id) {
       lastGymIdRef.current = gym.id;
       cameraRef.current = createGymCamera(gym.grid.width, gym.grid.height);
+      npcsRef.current = createAmbientNpcs(gym);
     }
-  }, [gym.grid.height, gym.grid.width, gym.id]);
+  }, [gym]);
 
   useEffect(() => {
     cameraRef.current.sliceSpread = explodedSlices ? 1.85 : 1.0;
@@ -110,7 +127,6 @@ export function IsometricGymCanvas({
     return () => observer.disconnect();
   }, []);
 
-  // Q / E keyboard rotation shortcuts
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
@@ -152,6 +168,7 @@ export function IsometricGymCanvas({
               x: hoveredTile.x,
               y: hoveredTile.y,
               rotation: builderTool.rotation,
+              variant: builderTool.variant,
             }
           : null;
 
@@ -170,6 +187,9 @@ export function IsometricGymCanvas({
         hoveredTile,
         ghostStation,
         avatarState,
+        playerAppearance,
+        plumbobMood,
+        ambientNpcs: ambientNpcsEnabled && !builderMode ? npcsRef.current : [],
         highlightPath,
         livePulseEnabled,
         timeMs,
@@ -177,6 +197,7 @@ export function IsometricGymCanvas({
       ctx.restore();
     },
     [
+      ambientNpcsEnabled,
       avatarState,
       builderMode,
       builderTool,
@@ -187,12 +208,13 @@ export function IsometricGymCanvas({
       highlightPath,
       hoveredTile,
       livePulseEnabled,
+      playerAppearance,
+      plumbobMood,
       projection,
       selectedStationId,
     ],
   );
 
-  // Smooth animation loop (steps camera easing, auto-orbit, avatar animation, and live pulse)
   useEffect(() => {
     let frameId = 0;
     let prev = performance.now();
@@ -207,13 +229,17 @@ export function IsometricGymCanvas({
         gym.grid.height,
         autoRotate,
       );
+      if (ambientNpcsEnabled && !builderMode) {
+        npcTickRef.current += 1;
+        stepAmbientNpcs(npcsRef.current, gym, dt, npcTickRef.current);
+      }
       renderOnce(now);
       frameId = window.requestAnimationFrame(tick);
     };
 
     frameId = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(frameId);
-  }, [autoRotate, gym.grid.height, gym.grid.width, renderOnce]);
+  }, [ambientNpcsEnabled, autoRotate, builderMode, gym, renderOnce]);
 
   const tileFromPointer = (clientX: number, clientY: number) => {
     const canvas = canvasRef.current;

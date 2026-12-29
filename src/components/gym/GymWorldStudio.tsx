@@ -6,6 +6,7 @@ import {
   Button,
   Card,
   NoteBlock,
+  Progress,
   StatCard,
   Tabs,
   TabsList,
@@ -24,14 +25,36 @@ import {
   Radio,
   RotateCw,
   Save,
+  Sparkles,
   Trash2,
   Upload,
+  Users,
 } from 'lucide-react';
-import { FLOOR_CATALOG, STATION_BY_KIND, STATION_CATALOG } from '@/lib/gym/catalog';
-import { projectWorkoutsOntoGym, type HeatmapMetric } from '@/lib/gym/mapper';
-import { PRESET_GYMS } from '@/lib/gym/presets';
-import { buildWorkoutReplay, sampleReplayAt } from '@/lib/gym/replay';
 import {
+  FLOOR_CATALOG,
+  GYM_ACCENT_CATALOG,
+  LIGHTING_MOOD_CATALOG,
+  STATION_BY_KIND,
+  STATION_CATALOG,
+  STATION_VARIANT_CATALOG,
+  WALL_STYLE_CATALOG,
+  type StationCategory,
+} from '@/lib/gym/catalog';
+import { projectWorkoutsOntoGym, type HeatmapMetric } from '@/lib/gym/mapper';
+import {
+  computeSimsStatus,
+  DEFAULT_LIFTER_APPEARANCE,
+  type AvatarAccessory,
+  type AvatarHairStyle,
+  type AvatarOutfitColor,
+  type AvatarSkinTone,
+  type LifterAppearance,
+} from '@/lib/gym/motives';
+import { findStationStandTile } from '@/lib/gym/pathfinding';
+import { PRESET_GYMS } from '@/lib/gym/presets';
+import { buildWorkoutReplay, sampleReplayAt, type AvatarFrameState } from '@/lib/gym/replay';
+import {
+  DEFAULT_GYM_THEME,
   GYM_SPEC_VERSION,
   parseGymSpecJson,
   serializeGymSpec,
@@ -39,6 +62,7 @@ import {
   type GymSpec,
   type StationKind,
   type StationRotation,
+  type StationVariant,
 } from '@/lib/gym/schema';
 import {
   deleteCustomGym,
@@ -61,6 +85,38 @@ const ROTATION_LABELS: Record<StationRotation, string> = {
   2: 'N',
   3: 'W',
 };
+
+const SKIN_OPTIONS: ReadonlyArray<{ id: AvatarSkinTone; label: string }> = [
+  { id: 'light', label: 'Light' },
+  { id: 'warm', label: 'Warm' },
+  { id: 'tan', label: 'Tan' },
+  { id: 'amber', label: 'Amber' },
+  { id: 'deep', label: 'Deep' },
+];
+
+const HAIR_OPTIONS: ReadonlyArray<{ id: AvatarHairStyle; label: string }> = [
+  { id: 'dark', label: 'Dark' },
+  { id: 'ginger', label: 'Ginger' },
+  { id: 'blonde', label: 'Blonde' },
+  { id: 'silver', label: 'Silver' },
+  { id: 'buzz', label: 'Buzz' },
+];
+
+const OUTFIT_OPTIONS: ReadonlyArray<{ id: AvatarOutfitColor; label: string }> = [
+  { id: 'cobalt', label: 'Cobalt' },
+  { id: 'crimson', label: 'Crimson' },
+  { id: 'emerald', label: 'Emerald' },
+  { id: 'amber', label: 'Amber' },
+  { id: 'violet', label: 'Violet' },
+  { id: 'obsidian', label: 'Obsidian' },
+];
+
+const ACCESSORY_OPTIONS: ReadonlyArray<{ id: AvatarAccessory; label: string }> = [
+  { id: 'headband_red', label: 'Red Band' },
+  { id: 'headband_teal', label: 'Neon Band' },
+  { id: 'gold_crown', label: 'PR Crown' },
+  { id: 'none', label: 'None' },
+];
 
 function formatRelativeTime(iso: string | null, nowMs: number): string {
   if (!iso) return 'Never used';
@@ -90,11 +146,19 @@ export function GymWorldStudio({ initialSnapshot }: GymWorldStudioProps) {
   const [livePollEnabled, setLivePollEnabled] = useState<boolean>(false);
   const [lastPollLabel, setLastPollLabel] = useState<string>(initialSnapshot.syncedAt.slice(11, 19));
 
+  // Sims state
+  const [playerAppearance, setPlayerAppearance] = useState<LifterAppearance>(
+    DEFAULT_LIFTER_APPEARANCE,
+  );
+  const [ambientNpcsEnabled, setAmbientNpcsEnabled] = useState<boolean>(true);
+
   // Builder state
+  const [builderCategory, setBuilderCategory] = useState<'all' | StationCategory>('all');
   const [builderTool, setBuilderTool] = useState<BuilderTool>({
     kind: 'station',
     stationKind: 'power_rack',
     rotation: 0,
+    variant: 'standard',
   });
   const [pinPickMode, setPinPickMode] = useState<boolean>(false);
 
@@ -116,7 +180,6 @@ export function GymWorldStudio({ initialSnapshot }: GymWorldStudioProps) {
     return [...customGyms, ...PRESET_GYMS.filter((p) => !customIds.has(p.id))];
   }, [customGyms]);
 
-  // Project live or demo Hevy workouts onto the active gym
   const projection = useMemo(
     () =>
       projectWorkoutsOntoGym({
@@ -127,7 +190,8 @@ export function GymWorldStudio({ initialSnapshot }: GymWorldStudioProps) {
     [activeGym, snapshot.exerciseTemplates, snapshot.workouts],
   );
 
-  // Unique exercises present in the loaded snapshot (for 1-click station binding)
+  const simsStatus = useMemo(() => computeSimsStatus(snapshot), [snapshot]);
+
   const snapshotExercises = useMemo(() => {
     const seen = new Map<string, string>();
     for (const workout of snapshot.workouts) {
@@ -142,7 +206,6 @@ export function GymWorldStudio({ initialSnapshot }: GymWorldStudioProps) {
       .sort((a, b) => a.title.localeCompare(b.title));
   }, [snapshot.workouts]);
 
-  // Replay computation
   const selectedReplayWorkout = useMemo(
     () => snapshot.workouts.find((w) => w.id === replayWorkoutId) ?? snapshot.workouts[0] ?? null,
     [replayWorkoutId, snapshot.workouts],
@@ -179,7 +242,6 @@ export function GymWorldStudio({ initialSnapshot }: GymWorldStudioProps) {
     return () => window.cancelAnimationFrame(frameId);
   }, [activeTab, replayPlaying, replaySpeed]);
 
-  // Optional live polling against /api/hevy/snapshot (every 20s)
   useEffect(() => {
     if (!livePollEnabled) return;
     const poll = async () => {
@@ -198,7 +260,6 @@ export function GymWorldStudio({ initialSnapshot }: GymWorldStudioProps) {
     return () => window.clearInterval(timer);
   }, [livePollEnabled]);
 
-  // Keyboard shortcut: press R in builder mode to rotate station preview
   useEffect(() => {
     if (activeTab !== 'builder') return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -215,10 +276,28 @@ export function GymWorldStudio({ initialSnapshot }: GymWorldStudioProps) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [activeTab]);
 
-  const avatarState = useMemo(() => {
-    if (activeTab !== 'replay' || !replay) return null;
-    return sampleReplayAt(replay, replayProgress);
-  }, [activeTab, replay, replayProgress]);
+  // Show the customized player lifter with floating Plumbob either running Replay OR training at their hottest station
+  const avatarState: AvatarFrameState | null = useMemo(() => {
+    if (activeTab === 'builder') return null;
+    if (activeTab === 'replay' && replay) {
+      return sampleReplayAt(replay, replayProgress);
+    }
+    const preferredStation =
+      activeGym.stations.find((s) => s.id === selectedStationId) ??
+      activeGym.stations[0] ??
+      null;
+    if (!preferredStation) return null;
+    const stand = findStationStandTile(activeGym, preferredStation);
+    return {
+      x: stand.x,
+      y: stand.y,
+      mode: 'train',
+      activeStationId: preferredStation.id,
+      speechBubble: null,
+      stepIndex: 0,
+      facingLeft: false,
+    };
+  }, [activeGym, activeTab, replay, replayProgress, selectedStationId]);
 
   const replayPathTiles = useMemo(() => {
     if (activeTab !== 'replay' || !replay) return [];
@@ -273,6 +352,7 @@ export function GymWorldStudio({ initialSnapshot }: GymWorldStudioProps) {
               x,
               y,
               rotation: builderTool.rotation,
+              variant: builderTool.variant,
               label: def.name,
             },
           ],
@@ -281,6 +361,14 @@ export function GymWorldStudio({ initialSnapshot }: GymWorldStudioProps) {
       });
       setSelectedStationId(newId);
     }
+  };
+
+  const handleStationVariantChange = (stationId: string, variant: StationVariant) => {
+    setActiveGym((prev) => ({
+      ...prev,
+      stations: prev.stations.map((s) => (s.id === stationId ? { ...s, variant } : s)),
+      updatedAt: new Date().toISOString(),
+    }));
   };
 
   const handleBindExerciseToStation = (stationId: string, templateId: string) => {
@@ -333,10 +421,11 @@ export function GymWorldStudio({ initialSnapshot }: GymWorldStudioProps) {
       schemaVersion: GYM_SPEC_VERSION,
       id: `custom-gym-${Date.now().toString(36)}`,
       name: 'My Custom Gym',
-      description: 'Custom Habbo floorplan ready for Hevy station bindings.',
+      description: 'Custom Sims/Habbo floorplan ready for Hevy station bindings.',
       author: snapshot.user.username ?? snapshot.user.name,
       createdAt: now,
       updatedAt: now,
+      theme: { ...DEFAULT_GYM_THEME },
       location: { city: 'London', country: 'United Kingdom', lat: 51.5074, lng: -0.1278 },
       grid: { width: 10, height: 8, defaultFloor: 'rubber' },
       floors: [],
@@ -384,6 +473,7 @@ export function GymWorldStudio({ initialSnapshot }: GymWorldStudioProps) {
     });
   };
 
+  const activeTheme = activeGym.theme ?? DEFAULT_GYM_THEME;
   const selectedStation =
     activeGym.stations.find((s) => s.id === selectedStationId) ?? null;
   const selectedStats = selectedStation
@@ -410,6 +500,14 @@ export function GymWorldStudio({ initialSnapshot }: GymWorldStudioProps) {
 
   const referenceNowMs = useMemo(() => Date.parse(snapshot.syncedAt) || 0, [snapshot.syncedAt]);
 
+  const filteredCatalog = useMemo(
+    () =>
+      builderCategory === 'all'
+        ? STATION_CATALOG
+        : STATION_CATALOG.filter((item) => item.category === builderCategory),
+    [builderCategory],
+  );
+
   return (
     <div className="flex flex-col gap-6">
       <section aria-label="Gym World Summary" className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
@@ -425,17 +523,23 @@ export function GymWorldStudio({ initialSnapshot }: GymWorldStudioProps) {
           accent="primary"
         />
         <StatCard
-          title="Hevy Coverage"
-          value={`${coveragePct}%`}
-          subtitle={`${projection.matchedExercisesCount}/${projection.totalExerciseEntries} exercise logs mapped`}
-          icon={Flame}
-          accent="success"
+          title="Lifter Mood"
+          value={simsStatus.moodLabel}
+          subtitle={simsStatus.moodlets[0]?.title ?? 'Ready to train'}
+          icon={Sparkles}
+          accent={
+            simsStatus.plumbobMood === 'energized'
+              ? 'success'
+              : simsStatus.plumbobMood === 'strained'
+                ? 'warning'
+                : 'info'
+          }
         />
         <StatCard
-          title="Hottest Station"
-          value={hottestStation.name}
-          subtitle={`${hottestStation.tonnage.toLocaleString('en-US')} kg lifted here`}
-          icon={Hammer}
+          title="Hevy Coverage"
+          value={`${coveragePct}%`}
+          subtitle={`${hottestStation.name} · ${hottestStation.tonnage.toLocaleString('en-US')} kg`}
+          icon={Flame}
           accent="secondary"
         />
         <StatCard
@@ -453,12 +557,17 @@ export function GymWorldStudio({ initialSnapshot }: GymWorldStudioProps) {
             gym={activeGym}
             projection={projection}
             heatmapMetric={activeTab === 'replay' ? 'visits' : heatmapMetric}
-            selectedStationId={avatarState?.activeStationId ?? selectedStationId}
+            selectedStationId={
+              activeTab === 'replay' ? (avatarState?.activeStationId ?? selectedStationId) : selectedStationId
+            }
             onSelectStation={setSelectedStationId}
             builderMode={activeTab === 'builder'}
             builderTool={builderTool}
             onTileAction={handleTileAction}
             avatarState={avatarState}
+            playerAppearance={playerAppearance}
+            plumbobMood={simsStatus.plumbobMood}
+            ambientNpcsEnabled={ambientNpcsEnabled}
             highlightPath={replayPathTiles}
             livePulseEnabled={livePollEnabled}
           />
@@ -479,15 +588,26 @@ export function GymWorldStudio({ initialSnapshot }: GymWorldStudioProps) {
               ))}
             </div>
 
-            <Button
-              type="button"
-              size="sm"
-              variant={livePollEnabled ? 'primary' : 'inverse'}
-              onClick={() => setLivePollEnabled((v) => !v)}
-            >
-              <Radio className="h-4 w-4" aria-hidden="true" />
-              <span>{livePollEnabled ? 'LIVE POLL: ON' : 'LIVE POLL: OFF'}</span>
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant={ambientNpcsEnabled ? 'primary' : 'secondary'}
+                onClick={() => setAmbientNpcsEnabled((v) => !v)}
+              >
+                <Users className="h-4 w-4" aria-hidden="true" />
+                <span>{ambientNpcsEnabled ? 'NPCS: ON' : 'NPCS: OFF'}</span>
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={livePollEnabled ? 'primary' : 'inverse'}
+                onClick={() => setLivePollEnabled((v) => !v)}
+              >
+                <Radio className="h-4 w-4" aria-hidden="true" />
+                <span>{livePollEnabled ? 'LIVE: ON' : 'LIVE: OFF'}</span>
+              </Button>
+            </div>
           </div>
         </div>
 
@@ -495,6 +615,7 @@ export function GymWorldStudio({ initialSnapshot }: GymWorldStudioProps) {
           <Tabs value={activeTab} onValueChange={setActiveTab} variant="merged" font="mono">
             <TabsList label="Gym Studio Modes">
               <TabsTab value="heatmap">Inspect</TabsTab>
+              <TabsTab value="sims">Sims</TabsTab>
               <TabsTab value="replay">Replay</TabsTab>
               <TabsTab value="builder">Build</TabsTab>
               <TabsTab value="atlas">Atlas</TabsTab>
@@ -538,8 +659,35 @@ export function GymWorldStudio({ initialSnapshot }: GymWorldStudioProps) {
                         </div>
                       </div>
 
+                      <div className="flex flex-col gap-1.5 border-t border-edge-subtle pt-3">
+                        <span className="font-bold uppercase text-content-muted">
+                          Equipment Swatch
+                        </span>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          {STATION_VARIANT_CATALOG.map((swatch) => {
+                            const active = (selectedStation.variant ?? 'standard') === swatch.id;
+                            return (
+                              <button
+                                key={swatch.id}
+                                type="button"
+                                onClick={() =>
+                                  handleStationVariantChange(selectedStation.id, swatch.id)
+                                }
+                                className={`border-2 px-2 py-1 text-left ${
+                                  active
+                                    ? 'border-edge-strong bg-accent-primary text-content-inverse font-bold'
+                                    : 'border-edge-subtle bg-surface-raised text-content-primary hover:border-edge-strong'
+                                }`}
+                              >
+                                {swatch.name}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
                       {selectedStats && selectedStats.topExercises.length > 0 && (
-                        <div>
+                        <div className="border-t border-edge-subtle pt-3">
                           <div className="mb-1 font-bold uppercase text-content-muted">
                             Mapped Hevy Exercises
                           </div>
@@ -589,8 +737,8 @@ export function GymWorldStudio({ initialSnapshot }: GymWorldStudioProps) {
                   </Card>
                 ) : (
                   <NoteBlock type="note" title="CLICK ANY STATION">
-                    Click a rack, bench, cable stack, or mat on the isometric canvas to inspect its
-                    Hevy tonnage, recency pulse, and exercise bindings.
+                    Click any voxel machine, rack, or prop to inspect Hevy stats, change its
+                    colorway swatch, or bind exercises.
                   </NoteBlock>
                 )}
 
@@ -616,13 +764,182 @@ export function GymWorldStudio({ initialSnapshot }: GymWorldStudioProps) {
               </div>
             </TabsPanel>
 
+            <TabsPanel value="sims" className="pt-4">
+              <div className="flex flex-col gap-4">
+                <Card
+                  variant="panel"
+                  accent={
+                    simsStatus.plumbobMood === 'energized'
+                      ? 'success'
+                      : simsStatus.plumbobMood === 'strained'
+                        ? 'warning'
+                        : 'info'
+                  }
+                  badge={`PLUMBOB: ${simsStatus.moodLabel}`}
+                  title="Lifter Motives (From Hevy)"
+                  description="Live Sims-style needs bars and moodlets computed directly from your synced workouts."
+                >
+                  <div className="mt-4 flex flex-col gap-3 font-mono text-xs">
+                    {simsStatus.motives.map((motive) => (
+                      <div key={motive.id} className="flex flex-col gap-1">
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold uppercase text-content-primary">
+                            {motive.label}
+                          </span>
+                          <span className="text-content-muted">
+                            {motive.value}% · {motive.detail}
+                          </span>
+                        </div>
+                        <Progress
+                          value={motive.value}
+                          max={100}
+                          label={`${motive.label} motive`}
+                          accent={
+                            motive.status === 'high'
+                              ? 'success'
+                              : motive.status === 'mid'
+                                ? 'info'
+                                : 'warning'
+                          }
+                        />
+                      </div>
+                    ))}
+
+                    <div className="mt-2 flex flex-col gap-2 border-t border-edge-subtle pt-3">
+                      <span className="font-bold uppercase text-content-muted">Active Moodlets</span>
+                      {simsStatus.moodlets.map((moodlet) => (
+                        <div
+                          key={moodlet.id}
+                          className="border-2 border-edge-subtle bg-surface-raised p-2"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-content-primary">{moodlet.title}</span>
+                            <Badge
+                              accent={
+                                moodlet.tone === 'positive'
+                                  ? 'success'
+                                  : moodlet.tone === 'tense'
+                                    ? 'warning'
+                                    : 'info'
+                              }
+                            >
+                              {moodlet.bonus}
+                            </Badge>
+                          </div>
+                          <p className="mt-1 text-content-muted">{moodlet.detail}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </Card>
+
+                <Card
+                  variant="panel"
+                  accent="secondary"
+                  badge="CREATE-A-LIFTER"
+                  title="Avatar Customizer"
+                  description="Customize your 3D voxel lifter live on the gym floor."
+                >
+                  <div className="mt-3 flex flex-col gap-3 font-mono text-xs">
+                    <div>
+                      <div className="mb-1 font-bold uppercase text-content-muted">Skin Tone</div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {SKIN_OPTIONS.map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() =>
+                              setPlayerAppearance((prev) => ({ ...prev, skin: opt.id }))
+                            }
+                            className={`border-2 px-2 py-1 ${
+                              playerAppearance.skin === opt.id
+                                ? 'border-edge-strong bg-accent-primary text-content-inverse font-bold'
+                                : 'border-edge-subtle bg-surface-raised text-content-primary'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="mb-1 font-bold uppercase text-content-muted">Hair</div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {HAIR_OPTIONS.map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() =>
+                              setPlayerAppearance((prev) => ({ ...prev, hair: opt.id }))
+                            }
+                            className={`border-2 px-2 py-1 ${
+                              playerAppearance.hair === opt.id
+                                ? 'border-edge-strong bg-accent-primary text-content-inverse font-bold'
+                                : 'border-edge-subtle bg-surface-raised text-content-primary'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="mb-1 font-bold uppercase text-content-muted">Gym Kit</div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {OUTFIT_OPTIONS.map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() =>
+                              setPlayerAppearance((prev) => ({ ...prev, outfit: opt.id }))
+                            }
+                            className={`border-2 px-2 py-1 ${
+                              playerAppearance.outfit === opt.id
+                                ? 'border-edge-strong bg-accent-primary text-content-inverse font-bold'
+                                : 'border-edge-subtle bg-surface-raised text-content-primary'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="mb-1 font-bold uppercase text-content-muted">Headgear</div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {ACCESSORY_OPTIONS.map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() =>
+                              setPlayerAppearance((prev) => ({ ...prev, accessory: opt.id }))
+                            }
+                            className={`border-2 px-2 py-1 ${
+                              playerAppearance.accessory === opt.id
+                                ? 'border-edge-strong bg-accent-primary text-content-inverse font-bold'
+                                : 'border-edge-subtle bg-surface-raised text-content-primary'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </Card>
+              </div>
+            </TabsPanel>
+
             <TabsPanel value="replay" className="pt-4">
               <Card
                 variant="panel"
                 accent="info"
-                badge="A* FLOORPATH REPLAY"
+                badge="A* INTERACTION QUEUE"
                 title="Session Walk-Through"
-                description="Watch your Habbo lifter navigate around equipment in exact workout exercise order."
+                description="Watch your plum-bobbed lifter navigate around equipment in exact workout order."
               >
                 <div className="mt-4 flex flex-col gap-4 font-mono text-xs">
                   <div className="flex flex-col gap-1">
@@ -724,184 +1041,311 @@ export function GymWorldStudio({ initialSnapshot }: GymWorldStudioProps) {
             </TabsPanel>
 
             <TabsPanel value="builder" className="pt-4">
-              <Card
-                variant="panel"
-                accent="secondary"
-                badge="HABBO ROOM EDITOR"
-                title="Floorplan Builder"
-                description="Click tiles on the canvas to place equipment, paint floor zones, or erase. Press R to rotate."
-              >
-                <div className="mt-4 flex flex-col gap-4 font-mono text-xs">
-                  <div className="flex flex-wrap gap-1.5">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant={builderTool.kind === 'station' ? 'primary' : 'secondary'}
-                      onClick={() =>
-                        setBuilderTool({
-                          kind: 'station',
-                          stationKind:
-                            builderTool.kind === 'station' ? builderTool.stationKind : 'power_rack',
-                          rotation: builderTool.kind === 'station' ? builderTool.rotation : 0,
-                        })
-                      }
-                    >
-                      STATIONS
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant={builderTool.kind === 'floor' ? 'primary' : 'secondary'}
-                      onClick={() => setBuilderTool({ kind: 'floor', floorKind: 'turf' })}
-                    >
-                      FLOORS
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant={builderTool.kind === 'erase' ? 'tertiary' : 'secondary'}
-                      onClick={() => setBuilderTool({ kind: 'erase' })}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>ERASE</span>
-                    </Button>
-                    {builderTool.kind === 'station' && (
+              <div className="flex flex-col gap-4">
+                <Card
+                  variant="panel"
+                  accent="secondary"
+                  badge="BUILD & BUY MODE"
+                  title="Floorplan Builder"
+                  description="Click tiles to place equipment, pick swatches, paint floors, or erase. Press R to rotate."
+                >
+                  <div className="mt-4 flex flex-col gap-4 font-mono text-xs">
+                    <div className="flex flex-wrap gap-1.5">
                       <Button
                         type="button"
                         size="sm"
-                        variant="inverse"
+                        variant={builderTool.kind === 'station' ? 'primary' : 'secondary'}
                         onClick={() =>
                           setBuilderTool({
-                            ...builderTool,
-                            rotation: ((builderTool.rotation + 1) % 4) as StationRotation,
+                            kind: 'station',
+                            stationKind:
+                              builderTool.kind === 'station'
+                                ? builderTool.stationKind
+                                : 'power_rack',
+                            rotation: builderTool.kind === 'station' ? builderTool.rotation : 0,
+                            variant:
+                              builderTool.kind === 'station' ? builderTool.variant : 'standard',
                           })
                         }
                       >
-                        <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>ROT: {ROTATION_LABELS[builderTool.rotation]}</span>
+                        <Hammer className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>BUY</span>
                       </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={builderTool.kind === 'floor' ? 'primary' : 'secondary'}
+                        onClick={() => setBuilderTool({ kind: 'floor', floorKind: 'turf' })}
+                      >
+                        FLOORS
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={builderTool.kind === 'erase' ? 'tertiary' : 'secondary'}
+                        onClick={() => setBuilderTool({ kind: 'erase' })}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>ERASE</span>
+                      </Button>
+                      {builderTool.kind === 'station' && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="inverse"
+                          onClick={() =>
+                            setBuilderTool({
+                              ...builderTool,
+                              rotation: ((builderTool.rotation + 1) % 4) as StationRotation,
+                            })
+                          }
+                        >
+                          <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>{ROTATION_LABELS[builderTool.rotation]}</span>
+                        </Button>
+                      )}
+                    </div>
+
+                    {builderTool.kind === 'station' && (
+                      <>
+                        <div className="flex flex-wrap gap-1">
+                          {(['all', 'strength', 'functional', 'cardio', 'decor'] as const).map(
+                            (cat) => (
+                              <button
+                                key={cat}
+                                type="button"
+                                onClick={() => setBuilderCategory(cat)}
+                                className={`border px-2 py-0.5 uppercase ${
+                                  builderCategory === cat
+                                    ? 'border-edge-strong bg-accent-secondary text-content-inverse font-bold'
+                                    : 'border-edge-subtle bg-surface-raised text-content-muted'
+                                }`}
+                              >
+                                {cat}
+                              </button>
+                            ),
+                          )}
+                        </div>
+
+                        <div className="grid max-h-48 grid-cols-2 gap-1.5 overflow-y-auto pr-1">
+                          {filteredCatalog.map((item) => {
+                            const active = builderTool.stationKind === item.kind;
+                            return (
+                              <button
+                                key={item.kind}
+                                type="button"
+                                onClick={() =>
+                                  setBuilderTool({
+                                    kind: 'station',
+                                    stationKind: item.kind as StationKind,
+                                    rotation: builderTool.rotation,
+                                    variant: builderTool.variant,
+                                  })
+                                }
+                                className={`border-2 px-2 py-1.5 text-left uppercase ${
+                                  active
+                                    ? 'border-edge-strong bg-accent-primary text-content-inverse font-bold'
+                                    : 'border-edge-subtle bg-surface-raised text-content-primary hover:border-edge-strong'
+                                }`}
+                              >
+                                {item.shortLabel}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <div>
+                          <div className="mb-1 font-bold uppercase text-content-muted">
+                            Placement Swatch
+                          </div>
+                          <div className="grid grid-cols-2 gap-1">
+                            {STATION_VARIANT_CATALOG.map((sw) => (
+                              <button
+                                key={sw.id}
+                                type="button"
+                                onClick={() =>
+                                  setBuilderTool({ ...builderTool, variant: sw.id })
+                                }
+                                className={`border px-2 py-1 text-left ${
+                                  builderTool.variant === sw.id
+                                    ? 'border-edge-strong bg-accent-primary text-content-inverse font-bold'
+                                    : 'border-edge-subtle bg-surface-raised text-content-primary'
+                                }`}
+                              >
+                                {sw.name}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </>
                     )}
-                  </div>
 
-                  {builderTool.kind === 'station' && (
-                    <div className="grid grid-cols-2 gap-1.5">
-                      {STATION_CATALOG.map((item) => {
-                        const active = builderTool.stationKind === item.kind;
-                        return (
+                    {builderTool.kind === 'floor' && (
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {FLOOR_CATALOG.map((floor) => {
+                          const active = builderTool.floorKind === floor.kind;
+                          return (
+                            <button
+                              key={floor.kind}
+                              type="button"
+                              onClick={() =>
+                                setBuilderTool({
+                                  kind: 'floor',
+                                  floorKind: floor.kind as FloorKind,
+                                })
+                              }
+                              className={`border-2 px-2 py-1.5 text-left uppercase ${
+                                active
+                                  ? 'border-edge-strong bg-accent-primary text-content-inverse font-bold'
+                                  : 'border-edge-subtle bg-surface-raised text-content-primary hover:border-edge-strong'
+                              }`}
+                            >
+                              {floor.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <div className="flex flex-col gap-3 border-t border-edge-subtle pt-3">
+                      <span className="font-bold uppercase text-content-muted">
+                        Room Style &amp; Atmosphere
+                      </span>
+                      <div className="grid grid-cols-2 gap-1">
+                        {WALL_STYLE_CATALOG.map((wall) => (
                           <button
-                            key={item.kind}
+                            key={wall.id}
                             type="button"
                             onClick={() =>
-                              setBuilderTool({
-                                kind: 'station',
-                                stationKind: item.kind as StationKind,
-                                rotation: builderTool.rotation,
-                              })
+                              setActiveGym((prev) => ({
+                                ...prev,
+                                theme: { ...(prev.theme ?? DEFAULT_GYM_THEME), wallStyle: wall.id },
+                                updatedAt: new Date().toISOString(),
+                              }))
                             }
-                            className={`border-2 px-2 py-1.5 text-left uppercase ${
-                              active
+                            className={`border px-2 py-1 text-left ${
+                              activeTheme.wallStyle === wall.id
                                 ? 'border-edge-strong bg-accent-primary text-content-inverse font-bold'
-                                : 'border-edge-subtle bg-surface-raised text-content-primary hover:border-edge-strong'
+                                : 'border-edge-subtle bg-surface-raised text-content-primary'
                             }`}
                           >
-                            {item.shortLabel}
+                            {wall.name}
                           </button>
-                        );
-                      })}
-                    </div>
-                  )}
+                        ))}
+                      </div>
 
-                  {builderTool.kind === 'floor' && (
-                    <div className="grid grid-cols-2 gap-1.5">
-                      {FLOOR_CATALOG.map((floor) => {
-                        const active = builderTool.floorKind === floor.kind;
-                        return (
+                      <div className="flex flex-wrap gap-1">
+                        {LIGHTING_MOOD_CATALOG.map((mood) => (
                           <button
-                            key={floor.kind}
+                            key={mood.id}
                             type="button"
                             onClick={() =>
-                              setBuilderTool({
-                                kind: 'floor',
-                                floorKind: floor.kind as FloorKind,
-                              })
+                              setActiveGym((prev) => ({
+                                ...prev,
+                                theme: { ...(prev.theme ?? DEFAULT_GYM_THEME), lighting: mood.id },
+                                updatedAt: new Date().toISOString(),
+                              }))
                             }
-                            className={`border-2 px-2 py-1.5 text-left uppercase ${
-                              active
+                            className={`border px-2 py-1 ${
+                              activeTheme.lighting === mood.id
                                 ? 'border-edge-strong bg-accent-primary text-content-inverse font-bold'
-                                : 'border-edge-subtle bg-surface-raised text-content-primary hover:border-edge-strong'
+                                : 'border-edge-subtle bg-surface-raised text-content-primary'
                             }`}
                           >
-                            {floor.name}
+                            {mood.name}
                           </button>
-                        );
-                      })}
-                    </div>
-                  )}
+                        ))}
+                      </div>
 
-                  <div className="flex flex-col gap-2 border-t border-edge-subtle pt-3">
-                    <label htmlFor="gym-name-input" className="font-bold uppercase text-content-muted">
-                      Gym Name
-                    </label>
-                    <input
-                      id="gym-name-input"
-                      type="text"
-                      value={activeGym.name}
-                      onChange={(e) =>
-                        setActiveGym((prev) => ({ ...prev, name: e.target.value }))
-                      }
-                      className="border-2 border-edge-strong bg-surface-base px-2 py-1.5 font-mono text-xs text-content-primary"
-                    />
-                    <div className="grid grid-cols-2 gap-2">
-                      <label className="flex flex-col gap-1 text-content-muted">
-                        <span>WIDTH ({activeGym.grid.width})</span>
-                        <input
-                          type="range"
-                          min={6}
-                          max={16}
-                          value={activeGym.grid.width}
-                          onChange={(e) => {
-                            const width = Number(e.target.value);
-                            setActiveGym((prev) => ({
-                              ...prev,
-                              grid: { ...prev.grid, width },
-                              stations: prev.stations.filter((s) => s.x < width),
-                              floors: prev.floors.filter((f) => f.x < width),
-                            }));
-                          }}
-                        />
+                      <div className="flex flex-wrap gap-1">
+                        {GYM_ACCENT_CATALOG.map((acc) => (
+                          <button
+                            key={acc.id}
+                            type="button"
+                            onClick={() =>
+                              setActiveGym((prev) => ({
+                                ...prev,
+                                theme: { ...(prev.theme ?? DEFAULT_GYM_THEME), accent: acc.id },
+                                updatedAt: new Date().toISOString(),
+                              }))
+                            }
+                            className={`border px-2 py-1 ${
+                              activeTheme.accent === acc.id
+                                ? 'border-edge-strong bg-accent-primary text-content-inverse font-bold'
+                                : 'border-edge-subtle bg-surface-raised text-content-primary'
+                            }`}
+                          >
+                            {acc.name}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col gap-2 border-t border-edge-subtle pt-3">
+                      <label htmlFor="gym-name-input" className="font-bold uppercase text-content-muted">
+                        Gym Name
                       </label>
-                      <label className="flex flex-col gap-1 text-content-muted">
-                        <span>HEIGHT ({activeGym.grid.height})</span>
-                        <input
-                          type="range"
-                          min={6}
-                          max={16}
-                          value={activeGym.grid.height}
-                          onChange={(e) => {
-                            const height = Number(e.target.value);
-                            setActiveGym((prev) => ({
-                              ...prev,
-                              grid: { ...prev.grid, height },
-                              stations: prev.stations.filter((s) => s.y < height),
-                              floors: prev.floors.filter((f) => f.y < height),
-                            }));
-                          }}
-                        />
-                      </label>
+                      <input
+                        id="gym-name-input"
+                        type="text"
+                        value={activeGym.name}
+                        onChange={(e) =>
+                          setActiveGym((prev) => ({ ...prev, name: e.target.value }))
+                        }
+                        className="border-2 border-edge-strong bg-surface-base px-2 py-1.5 font-mono text-xs text-content-primary"
+                      />
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className="flex flex-col gap-1 text-content-muted">
+                          <span>WIDTH ({activeGym.grid.width})</span>
+                          <input
+                            type="range"
+                            min={6}
+                            max={16}
+                            value={activeGym.grid.width}
+                            onChange={(e) => {
+                              const width = Number(e.target.value);
+                              setActiveGym((prev) => ({
+                                ...prev,
+                                grid: { ...prev.grid, width },
+                                stations: prev.stations.filter((s) => s.x < width),
+                                floors: prev.floors.filter((f) => f.x < width),
+                              }));
+                            }}
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1 text-content-muted">
+                          <span>HEIGHT ({activeGym.grid.height})</span>
+                          <input
+                            type="range"
+                            min={6}
+                            max={16}
+                            value={activeGym.grid.height}
+                            onChange={(e) => {
+                              const height = Number(e.target.value);
+                              setActiveGym((prev) => ({
+                                ...prev,
+                                grid: { ...prev.grid, height },
+                                stations: prev.stations.filter((s) => s.y < height),
+                                floors: prev.floors.filter((f) => f.y < height),
+                              }));
+                            }}
+                          />
+                        </label>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      <Button type="button" variant="primary" size="sm" onClick={handleSaveGym}>
+                        <Save className="h-4 w-4" aria-hidden="true" />
+                        <span>SAVE GYM</span>
+                      </Button>
+                      <Button type="button" variant="secondary" size="sm" onClick={handleNewBlankGym}>
+                        NEW BLANK
+                      </Button>
                     </div>
                   </div>
-
-                  <div className="flex flex-wrap gap-2">
-                    <Button type="button" variant="primary" size="sm" onClick={handleSaveGym}>
-                      <Save className="h-4 w-4" aria-hidden="true" />
-                      <span>SAVE GYM</span>
-                    </Button>
-                    <Button type="button" variant="secondary" size="sm" onClick={handleNewBlankGym}>
-                      NEW BLANK
-                    </Button>
-                  </div>
-                </div>
-              </Card>
+                </Card>
+              </div>
             </TabsPanel>
 
             <TabsPanel value="atlas" className="pt-4">
@@ -911,7 +1355,7 @@ export function GymWorldStudio({ initialSnapshot }: GymWorldStudioProps) {
                   accent="primary"
                   badge="GYMSPEC V1 · .GYM.JSON"
                   title="Interchange Import / Export"
-                  description="Portable JSON format for sharing, remixing, and submitting gyms to the Community Atlas."
+                  description="Portable JSON format preserving room themes, equipment swatches, Hevy bindings, and map coordinates."
                 >
                   <div className="mt-3 flex flex-wrap gap-2">
                     <Button type="button" variant="primary" size="sm" onClick={handleDownloadJson}>
@@ -1007,18 +1451,16 @@ export function GymWorldStudio({ initialSnapshot }: GymWorldStudioProps) {
                             {gym.name}
                             {gym.location ? ` (${gym.location.city})` : ''}
                           </button>
-                          <div className="flex items-center gap-1.5">
-                            {isCustom && (
-                              <button
-                                type="button"
-                                aria-label={`Delete ${gym.name}`}
-                                onClick={() => deleteCustomGym(gym.id)}
-                                className="text-intent-danger"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                              </button>
-                            )}
-                          </div>
+                          {isCustom && (
+                            <button
+                              type="button"
+                              aria-label={`Delete ${gym.name}`}
+                              onClick={() => deleteCustomGym(gym.id)}
+                              className="text-intent-danger"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          )}
                         </li>
                       );
                     })}
@@ -1037,7 +1479,7 @@ export function GymWorldStudio({ initialSnapshot }: GymWorldStudioProps) {
               [ Community Gym Atlas ]
             </h2>
             <p className="font-mono text-xs text-content-muted">
-              Click any map pin to load its Habbo floorplan and project your Hevy workouts onto it.
+              Click any map pin to load its themed voxel floorplan and project your Hevy workouts onto it.
             </p>
           </div>
           <Button

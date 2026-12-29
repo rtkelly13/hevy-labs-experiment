@@ -1,4 +1,11 @@
-import type { FloorKind, StationKind } from './schema';
+import type {
+  FloorKind,
+  GymAccent,
+  LightingMood,
+  StationKind,
+  StationVariant,
+  WallStyle,
+} from './schema';
 
 export type StationCategory = 'strength' | 'functional' | 'cardio' | 'decor';
 
@@ -26,6 +33,44 @@ export const FLOOR_CATALOG: readonly FloorDefinition[] = [
   { kind: 'concrete', name: 'Raw Concrete', walkable: true },
   { kind: 'mat', name: 'Foam Mat', walkable: true },
   { kind: 'void', name: 'Cutout / Void', walkable: false },
+];
+
+export const STATION_VARIANT_CATALOG: ReadonlyArray<{
+  id: StationVariant;
+  name: string;
+  description: string;
+}> = [
+  { id: 'standard', name: 'Classic Iron', description: 'Matte steel + crimson leather' },
+  { id: 'pro_steel', name: 'Pro Chrome', description: 'Bright chrome + cobalt pads' },
+  { id: 'retro_gold', name: 'Venice Gold', description: '70s brass frame + amber leather' },
+  { id: 'stealth_black', name: 'Stealth Ops', description: 'Obsidian frame + charcoal pads' },
+  { id: 'boutique_teal', name: 'Boutique Teal', description: 'Clean white frame + teal pads' },
+  { id: 'wood_craft', name: 'Nordic Wood', description: 'Walnut/maple trim + forest pads' },
+];
+
+export const WALL_STYLE_CATALOG: ReadonlyArray<{ id: WallStyle; name: string }> = [
+  { id: 'plaster', name: 'Sunlit Plaster' },
+  { id: 'brick', name: 'Loft Brick' },
+  { id: 'slate', name: 'Boutique Slate' },
+  { id: 'concrete', name: 'Raw Concrete' },
+  { id: 'wood_panel', name: 'Nordic Timber' },
+  { id: 'pastel_tile', name: 'Retro Studio' },
+];
+
+export const LIGHTING_MOOD_CATALOG: ReadonlyArray<{ id: LightingMood; name: string }> = [
+  { id: 'morning', name: 'Morning' },
+  { id: 'day', name: 'Daylight' },
+  { id: 'golden', name: 'Golden Hr' },
+  { id: 'night', name: '24H Night' },
+];
+
+export const GYM_ACCENT_CATALOG: ReadonlyArray<{ id: GymAccent; name: string }> = [
+  { id: 'crimson', name: 'Crimson' },
+  { id: 'cobalt', name: 'Cobalt' },
+  { id: 'emerald', name: 'Emerald' },
+  { id: 'amber', name: 'Amber' },
+  { id: 'violet', name: 'Violet' },
+  { id: 'monochrome', name: 'Mono' },
 ];
 
 export const STATION_CATALOG: readonly StationDefinition[] = [
@@ -56,7 +101,7 @@ export const STATION_CATALOG: readonly StationDefinition[] = [
     category: 'strength',
     walkable: false,
     isEquipment: true,
-    defaultKeywords: ['incline', 'dumbbell press', 'chest fly', 'skullcrusher', 'preacher'],
+    defaultKeywords: ['incline', 'dumbbell press', 'chest fly', 'skullcrusher'],
     defaultEquipment: ['dumbbell'],
   },
   {
@@ -68,6 +113,16 @@ export const STATION_CATALOG: readonly StationDefinition[] = [
     isEquipment: true,
     defaultKeywords: ['deadlift', 'romanian deadlift', 'rdl', 'clean', 'snatch', 'hip thrust', 'barbell shrug'],
     defaultEquipment: ['barbell'],
+  },
+  {
+    kind: 'smith_machine',
+    name: 'Smith Machine',
+    shortLabel: 'SMITH',
+    category: 'strength',
+    walkable: false,
+    isEquipment: true,
+    defaultKeywords: ['smith', 'smith squat', 'smith bench', 'smith calf'],
+    defaultEquipment: ['machine'],
   },
   {
     kind: 'cable_tower',
@@ -88,6 +143,16 @@ export const STATION_CATALOG: readonly StationDefinition[] = [
     isEquipment: true,
     defaultKeywords: ['lat pulldown', 'pulldown', 'straight arm pulldown'],
     defaultEquipment: ['machine', 'cable'],
+  },
+  {
+    kind: 'preacher_curl',
+    name: 'Preacher Curl',
+    shortLabel: 'PREACH',
+    category: 'strength',
+    walkable: false,
+    isEquipment: true,
+    defaultKeywords: ['preacher', 'ez bar curl', 'spider curl', 'concentration curl'],
+    defaultEquipment: ['barbell', 'dumbbell'],
   },
   {
     kind: 'dumbbell_rack',
@@ -130,6 +195,16 @@ export const STATION_CATALOG: readonly StationDefinition[] = [
     defaultEquipment: ['machine', 'plate'],
   },
   {
+    kind: 'rowing_machine',
+    name: 'Rowing Erg',
+    shortLabel: 'ROW ERG',
+    category: 'cardio',
+    walkable: false,
+    isEquipment: true,
+    defaultKeywords: ['rowing', 'erg', 'rower', 'skierg'],
+    defaultEquipment: ['cardio'],
+  },
+  {
     kind: 'treadmill',
     name: 'Treadmill',
     shortLabel: 'CARDIO',
@@ -148,6 +223,36 @@ export const STATION_CATALOG: readonly StationDefinition[] = [
     isEquipment: true,
     defaultKeywords: ['ab wheel', 'plank', 'crunch', 'sit up', 'push up', 'russian twist', 'dead bug', 'stretch'],
     defaultEquipment: ['none', 'other'],
+  },
+  {
+    kind: 'smoothie_bar',
+    name: 'Protein Shake Bar',
+    shortLabel: 'SHAKES',
+    category: 'decor',
+    walkable: false,
+    isEquipment: false,
+    defaultKeywords: [],
+    defaultEquipment: [],
+  },
+  {
+    kind: 'locker_bank',
+    name: 'Locker Bank',
+    shortLabel: 'LOCKERS',
+    category: 'decor',
+    walkable: false,
+    isEquipment: false,
+    defaultKeywords: [],
+    defaultEquipment: [],
+  },
+  {
+    kind: 'arcade_speaker',
+    name: 'Gym Boombox',
+    shortLabel: 'SPEAKER',
+    category: 'decor',
+    walkable: false,
+    isEquipment: false,
+    defaultKeywords: [],
+    defaultEquipment: [],
   },
   {
     kind: 'front_desk',

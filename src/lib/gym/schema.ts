@@ -13,14 +13,52 @@ export type StationKind =
   | 'kettlebell_zone'
   | 'pullup_rig'
   | 'leg_press'
+  | 'smith_machine'
+  | 'preacher_curl'
+  | 'rowing_machine'
   | 'treadmill'
   | 'ab_mat'
   | 'front_desk'
   | 'water_cooler'
+  | 'smoothie_bar'
+  | 'locker_bank'
+  | 'arcade_speaker'
   | 'potted_plant'
   | 'mirror_wall';
 
 export type StationRotation = 0 | 1 | 2 | 3;
+
+export type StationVariant =
+  | 'standard'
+  | 'pro_steel'
+  | 'retro_gold'
+  | 'stealth_black'
+  | 'boutique_teal'
+  | 'wood_craft';
+
+export type WallStyle =
+  | 'plaster'
+  | 'brick'
+  | 'slate'
+  | 'concrete'
+  | 'wood_panel'
+  | 'pastel_tile';
+
+export type LightingMood = 'morning' | 'day' | 'golden' | 'night';
+
+export type GymAccent = 'crimson' | 'cobalt' | 'emerald' | 'amber' | 'violet' | 'monochrome';
+
+export interface GymTheme {
+  wallStyle: WallStyle;
+  lighting: LightingMood;
+  accent: GymAccent;
+}
+
+export const DEFAULT_GYM_THEME: GymTheme = {
+  wallStyle: 'plaster',
+  lighting: 'day',
+  accent: 'crimson',
+};
 
 export interface HevyStationBinding {
   templateIds?: string[];
@@ -35,6 +73,7 @@ export interface GymStation {
   y: number;
   rotation: StationRotation;
   label?: string;
+  variant?: StationVariant;
   hevyBinding?: HevyStationBinding;
 }
 
@@ -61,6 +100,7 @@ export interface GymSpec {
   createdAt: string;
   updatedAt: string;
   location?: GymLocation;
+  theme?: GymTheme;
   grid: {
     width: number;
     height: number;
@@ -87,13 +127,40 @@ const STATION_KINDS = new Set<string>([
   'kettlebell_zone',
   'pullup_rig',
   'leg_press',
+  'smith_machine',
+  'preacher_curl',
+  'rowing_machine',
   'treadmill',
   'ab_mat',
   'front_desk',
   'water_cooler',
+  'smoothie_bar',
+  'locker_bank',
+  'arcade_speaker',
   'potted_plant',
   'mirror_wall',
 ]);
+
+const STATION_VARIANTS = new Set<string>([
+  'standard',
+  'pro_steel',
+  'retro_gold',
+  'stealth_black',
+  'boutique_teal',
+  'wood_craft',
+]);
+
+const WALL_STYLES = new Set<string>([
+  'plaster',
+  'brick',
+  'slate',
+  'concrete',
+  'wood_panel',
+  'pastel_tile',
+]);
+
+const LIGHTING_MOODS = new Set<string>(['morning', 'day', 'golden', 'night']);
+const GYM_ACCENTS = new Set<string>(['crimson', 'cobalt', 'emerald', 'amber', 'violet', 'monochrome']);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -153,6 +220,32 @@ export function parseGymSpec(input: unknown): ParseGymSpecResult {
       errors.push('grid.defaultFloor must be a valid floor kind.');
     } else {
       defaultFloor = input.grid.defaultFloor as FloorKind;
+    }
+  }
+
+  let theme: GymTheme | undefined;
+  if (input.theme !== undefined) {
+    if (!isRecord(input.theme)) {
+      errors.push('theme must be an object when provided.');
+    } else {
+      const wallStyle =
+        typeof input.theme.wallStyle === 'string' && WALL_STYLES.has(input.theme.wallStyle)
+          ? (input.theme.wallStyle as WallStyle)
+          : null;
+      const lighting =
+        typeof input.theme.lighting === 'string' && LIGHTING_MOODS.has(input.theme.lighting)
+          ? (input.theme.lighting as LightingMood)
+          : null;
+      const accent =
+        typeof input.theme.accent === 'string' && GYM_ACCENTS.has(input.theme.accent)
+          ? (input.theme.accent as GymAccent)
+          : null;
+      if (!wallStyle) errors.push('theme.wallStyle is invalid.');
+      if (!lighting) errors.push('theme.lighting is invalid.');
+      if (!accent) errors.push('theme.accent is invalid.');
+      if (wallStyle && lighting && accent) {
+        theme = { wallStyle, lighting, accent };
+      }
     }
   }
 
@@ -272,6 +365,15 @@ export function parseGymSpec(input: unknown): ParseGymSpecResult {
         continue;
       }
 
+      let variant: StationVariant | undefined;
+      if (raw.variant !== undefined) {
+        if (typeof raw.variant !== 'string' || !STATION_VARIANTS.has(raw.variant)) {
+          errors.push(`stations[${i}].variant "${String(raw.variant)}" is invalid.`);
+          continue;
+        }
+        variant = raw.variant as StationVariant;
+      }
+
       let hevyBinding: HevyStationBinding | undefined;
       if (isRecord(raw.hevyBinding)) {
         hevyBinding = {
@@ -288,6 +390,7 @@ export function parseGymSpec(input: unknown): ParseGymSpecResult {
         y,
         rotation,
         label: typeof raw.label === 'string' && raw.label.trim() ? raw.label.trim() : undefined,
+        variant,
         hevyBinding,
       });
     }
@@ -313,6 +416,7 @@ export function parseGymSpec(input: unknown): ParseGymSpecResult {
       createdAt: typeof input.createdAt === 'string' ? input.createdAt : nowIso,
       updatedAt: typeof input.updatedAt === 'string' ? input.updatedAt : nowIso,
       location,
+      theme,
       grid: { width, height, defaultFloor },
       floors,
       stations,

@@ -1,7 +1,9 @@
 import { getStationIntensity, type GymHevyProjection, type HeatmapMetric } from '@/lib/gym/mapper';
+import type { LifterAppearance, SimsStatusReport } from '@/lib/gym/motives';
+import type { AmbientNpc } from '@/lib/gym/npcSim';
 import { getFloorKindAt } from '@/lib/gym/pathfinding';
 import type { AvatarFrameState } from '@/lib/gym/replay';
-import type { FloorKind, GymSpec, GymStation } from '@/lib/gym/schema';
+import { DEFAULT_GYM_THEME, type FloorKind, type GymSpec, type GymStation } from '@/lib/gym/schema';
 import {
   getEffectiveYaw,
   TILE_VOXELS,
@@ -9,8 +11,16 @@ import {
   type VoxelCameraState,
   type YawMode,
 } from './camera';
-import { getGymVoxelRegistry, type GymVoxelModelId } from './gymModels';
-import { GYM_MATERIAL_RAMPS, WORLD_CHROME_COLORS, type GymMaterialId } from './materials';
+import { getAvatarVoxelStack, getStationVoxelStack } from './gymModels';
+import {
+  GYM_ACCENT_COLORS,
+  GYM_MATERIAL_RAMPS,
+  LIGHTING_MOOD_THEMES,
+  PLUMBOB_COLORS,
+  WALL_STYLE_THEMES,
+  WORLD_CHROME_COLORS,
+  type GymMaterialId,
+} from './materials';
 import type { BakedVoxelStack } from './voxelGrid';
 
 interface YawCacheEntry {
@@ -22,7 +32,7 @@ interface YawCacheEntry {
 }
 
 const YAW_BUCKETS = 96;
-const MAX_CACHE_ENTRIES = 640;
+const MAX_CACHE_ENTRIES = 900;
 
 function normalizeYawBucket(angle: number): { bucket: number; bucketYaw: number } {
   const twoPi = Math.PI * 2;
@@ -97,6 +107,48 @@ function drawScreenPoly(
   ctx.restore();
 }
 
+function drawSimsPlumbob(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  topY: number,
+  mood: SimsStatusReport['plumbobMood'],
+  timeMs: number,
+) {
+  const bob = Math.sin(timeMs / 280) * 3;
+  const spinW = 4.5 + Math.abs(Math.cos(timeMs / 520)) * 3.5;
+  const h = 10;
+  const y = Math.round(topY + bob);
+  const colors = PLUMBOB_COLORS[mood];
+
+  ctx.save();
+  // Left bright crystal facet
+  drawScreenPoly(
+    ctx,
+    [
+      { sx: cx, sy: y - h },
+      { sx: cx, sy: y + h },
+      { sx: cx - spinW, sy: y },
+    ],
+    colors.light,
+    WORLD_CHROME_COLORS.outline,
+  );
+  // Right shaded crystal facet
+  drawScreenPoly(
+    ctx,
+    [
+      { sx: cx, sy: y - h },
+      { sx: cx + spinW, sy: y },
+      { sx: cx, sy: y + h },
+    ],
+    colors.mid,
+    WORLD_CHROME_COLORS.outline,
+  );
+  // Inner highlight dot
+  ctx.fillStyle = WORLD_CHROME_COLORS.bubbleBg;
+  ctx.fillRect(Math.round(cx - spinW * 0.35), Math.round(y - 3), 2, 3);
+  ctx.restore();
+}
+
 export interface GymVoxelRenderParams {
   ctx: CanvasRenderingContext2D;
   viewW: number;
@@ -110,6 +162,9 @@ export interface GymVoxelRenderParams {
   hoveredTile: { x: number; y: number } | null;
   ghostStation: GymStation | null;
   avatarState: AvatarFrameState | null;
+  playerAppearance: LifterAppearance;
+  plumbobMood: SimsStatusReport['plumbobMood'];
+  ambientNpcs: readonly AmbientNpc[];
   highlightPath: ReadonlyArray<{ x: number; y: number }>;
   livePulseEnabled: boolean;
   timeMs: number;
@@ -143,12 +198,10 @@ export class GymVoxelRenderer {
         ctx.fillStyle = checker ? ramp[2] : ramp[1];
         ctx.fillRect(x0, y0, TILE_VOXELS, TILE_VOXELS);
 
-        // Tile seam edge
         ctx.fillStyle = ramp[0];
         ctx.fillRect(x0, y0 + TILE_VOXELS - 1, TILE_VOXELS, 1);
         ctx.fillRect(x0 + TILE_VOXELS - 1, y0, 1, TILE_VOXELS);
 
-        // Subtle pixel-art material grain
         if (kind === 'rubber') {
           ctx.fillStyle = ramp[3];
           ctx.fillRect(x0 + 3, y0 + 4, 1, 1);
@@ -187,9 +240,7 @@ export class GymVoxelRenderer {
     const cosPhi = Math.sqrt(Math.max(0.04, 1 - squash * squash));
     const liftPerSlice = Math.abs(cosPhi * qZoom * sliceSpread);
     const subSteps =
-      sliceSpread <= 1.05
-        ? Math.min(4, Math.max(2, Math.ceil(liftPerSlice)))
-        : 1;
+      sliceSpread <= 1.05 ? Math.min(4, Math.max(2, Math.ceil(liftPerSlice))) : 1;
 
     const key = `${stack.id}:${bucket}:${Math.round(squash * 100)}:${Math.round(sliceSpread * 100)}:${subSteps}:${Math.round(qZoom * 12)}`;
     const cached = this.yawCache.get(key);
@@ -247,7 +298,6 @@ export class GymVoxelRenderer {
       emissiveCanvas = em.canvas;
     }
 
-    // Flat projected ground shadow silhouette (slice 0..top projected at z=0 with slight sun skew)
     const shCanvas = createOffscreen(cw, ch);
     shCanvas.ctx.save();
     for (let i = 0; i < stack.activeSlices.length; i += 2) {
@@ -292,10 +342,6 @@ export class GymVoxelRenderer {
     return entry;
   }
 
-  /**
-   * Draws Habbo-style cut-away room walls strictly on the two back edges relative
-   * to the camera's current 360-degree yaw, plus front floor slab thickness.
-   */
   private drawCutawayRoomShell(
     ctx: CanvasRenderingContext2D,
     gym: GymSpec,
@@ -304,13 +350,16 @@ export class GymVoxelRenderer {
     viewH: number,
     yaw: number,
   ) {
+    const theme = gym.theme ?? DEFAULT_GYM_THEME;
+    const wallColors = WALL_STYLE_THEMES[theme.wallStyle];
+    const lightColors = LIGHTING_MOOD_THEMES[theme.lighting];
+    const accentColor = GYM_ACCENT_COLORS[theme.accent];
+
     const W = gym.grid.width * TILE_VOXELS;
     const H = gym.grid.height * TILE_VOXELS;
     const wallZ = 28;
     const slabZ = -4;
 
-    // Camera looks toward increasing `d = dx*sin(yaw) + dy*cos(yaw)` (closer to viewer).
-    // Therefore, back walls are where the normal points into the room (away from viewer).
     const backX = Math.sin(yaw) >= 0 ? 0 : W;
     const backY = Math.cos(yaw) >= 0 ? 0 : H;
     const frontX = backX === 0 ? W : 0;
@@ -319,21 +368,95 @@ export class GymVoxelRenderer {
     const p = (wx: number, wy: number, wz: number) =>
       worldToScreen(wx, wy, wz, cam, viewW, viewH, yaw);
 
-    // Back X-wall (along x = backX, y = 0..H)
+    // Back X-wall
     drawScreenPoly(
       ctx,
       [p(backX, 0, wallZ), p(backX, H, wallZ), p(backX, H, 0), p(backX, 0, 0)],
-      WORLD_CHROME_COLORS.wallLeft,
+      wallColors.wallLeft,
       WORLD_CHROME_COLORS.outline,
     );
-    // Baseboard on back X-wall
+
+    // Back Y-wall
+    drawScreenPoly(
+      ctx,
+      [p(0, backY, wallZ), p(W, backY, wallZ), p(W, backY, 0), p(0, backY, 0)],
+      wallColors.wallRight,
+      WORLD_CHROME_COLORS.outline,
+    );
+
+    // Wall material texture lines (brick courses, Nordic timber slats, or ceramic tiles)
+    if (wallColors.pattern === 'brick' || wallColors.pattern === 'tile') {
+      ctx.save();
+      ctx.strokeStyle = wallColors.seamColor;
+      ctx.lineWidth = 1;
+      for (let z = 6; z < wallZ; z += 5) {
+        const a1 = p(backX, 0, z);
+        const a2 = p(backX, H, z);
+        ctx.beginPath();
+        ctx.moveTo(a1.sx, a1.sy);
+        ctx.lineTo(a2.sx, a2.sy);
+        ctx.stroke();
+
+        const b1 = p(0, backY, z);
+        const b2 = p(W, backY, z);
+        ctx.beginPath();
+        ctx.moveTo(b1.sx, b1.sy);
+        ctx.lineTo(b2.sx, b2.sy);
+        ctx.stroke();
+      }
+      ctx.restore();
+    } else if (wallColors.pattern === 'slats') {
+      ctx.save();
+      ctx.strokeStyle = wallColors.seamColor;
+      ctx.lineWidth = 1;
+      for (let y = 12; y < H; y += 12) {
+        const a1 = p(backX, y, 4);
+        const a2 = p(backX, y, wallZ);
+        ctx.beginPath();
+        ctx.moveTo(a1.sx, a1.sy);
+        ctx.lineTo(a2.sx, a2.sy);
+        ctx.stroke();
+      }
+      for (let x = 12; x < W; x += 12) {
+        const b1 = p(x, backY, 4);
+        const b2 = p(x, backY, wallZ);
+        ctx.beginPath();
+        ctx.moveTo(b1.sx, b1.sy);
+        ctx.lineTo(b2.sx, b2.sy);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Accent racing stripe along top trim
+    drawScreenPoly(
+      ctx,
+      [p(backX, 0, wallZ), p(backX, H, wallZ), p(backX, H, wallZ - 2), p(backX, 0, wallZ - 2)],
+      accentColor,
+      WORLD_CHROME_COLORS.outline,
+    );
+    drawScreenPoly(
+      ctx,
+      [p(0, backY, wallZ), p(W, backY, wallZ), p(W, backY, wallZ - 2), p(0, backY, wallZ - 2)],
+      accentColor,
+      WORLD_CHROME_COLORS.outline,
+    );
+
+    // Baseboards
     drawScreenPoly(
       ctx,
       [p(backX, 0, 3.5), p(backX, H, 3.5), p(backX, H, 0), p(backX, 0, 0)],
-      WORLD_CHROME_COLORS.baseboard,
+      wallColors.baseboard,
       WORLD_CHROME_COLORS.outline,
     );
-    // Sunlit window on back X-wall
+    drawScreenPoly(
+      ctx,
+      [p(0, backY, 3.5), p(W, backY, 3.5), p(W, backY, 0), p(0, backY, 0)],
+      wallColors.baseboard,
+      WORLD_CHROME_COLORS.outline,
+    );
+
+    // Window on back X-wall (sky color matches LightingMood!)
     const winY0 = H * 0.28;
     const winY1 = H * 0.62;
     drawScreenPoly(
@@ -350,27 +473,13 @@ export class GymVoxelRenderer {
         p(backX, winY1 - 3, 10.5),
         p(backX, winY0 + 3, 10.5),
       ],
-      WORLD_CHROME_COLORS.windowSky,
+      lightColors.windowSky,
       WORLD_CHROME_COLORS.outline,
     );
 
-    // Back Y-wall (along y = backY, x = 0..W)
-    drawScreenPoly(
-      ctx,
-      [p(0, backY, wallZ), p(W, backY, wallZ), p(W, backY, 0), p(0, backY, 0)],
-      WORLD_CHROME_COLORS.wallRight,
-      WORLD_CHROME_COLORS.outline,
-    );
-    // Baseboard on back Y-wall
-    drawScreenPoly(
-      ctx,
-      [p(0, backY, 3.5), p(W, backY, 3.5), p(W, backY, 0), p(0, backY, 0)],
-      WORLD_CHROME_COLORS.baseboard,
-      WORLD_CHROME_COLORS.outline,
-    );
-    // Retro framed gym banner on back Y-wall
-    const posX0 = W * 0.34;
-    const posX1 = W * 0.64;
+    // Branded gym banner / neon sign on back Y-wall
+    const posX0 = W * 0.32;
+    const posX1 = W * 0.66;
     drawScreenPoly(
       ctx,
       [p(posX0, backY, 21), p(posX1, backY, 21), p(posX1, backY, 11), p(posX0, backY, 11)],
@@ -385,7 +494,7 @@ export class GymVoxelRenderer {
         p(posX1 - 4, backY, 14),
         p(posX0 + 4, backY, 14),
       ],
-      WORLD_CHROME_COLORS.posterAccent,
+      accentColor,
     );
 
     // Front floating floor diorama thickness slabs
@@ -417,12 +526,17 @@ export class GymVoxelRenderer {
       hoveredTile,
       ghostStation,
       avatarState,
+      playerAppearance,
+      plumbobMood,
+      ambientNpcs,
       highlightPath,
       livePulseEnabled,
       timeMs,
     } = params;
 
-    const registry = getGymVoxelRegistry();
+    const theme = gym.theme ?? DEFAULT_GYM_THEME;
+    const lightColors = LIGHTING_MOOD_THEMES[theme.lighting];
+
     const yaw = getEffectiveYaw(cam, yawMode);
     const cos = Math.cos(yaw);
     const sin = Math.sin(yaw);
@@ -433,17 +547,17 @@ export class GymVoxelRenderer {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.imageSmoothingEnabled = false;
 
-    // 1. Clean atmospheric Habbo backdrop gradient
+    // 1. Lighting-mood backdrop
     const bg = ctx.createLinearGradient(0, 0, 0, viewH);
-    bg.addColorStop(0, WORLD_CHROME_COLORS.backdropTop);
-    bg.addColorStop(1, WORLD_CHROME_COLORS.backdropBottom);
+    bg.addColorStop(0, lightColors.backdropTop);
+    bg.addColorStop(1, lightColors.backdropBottom);
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, viewW, viewH);
 
-    // 2. Dynamic cut-away back walls + front slab edges
+    // 2. Dynamic cut-away walls
     this.drawCutawayRoomShell(ctx, gym, cam, viewW, viewH, yaw);
 
-    // 3. Baked pixel-art voxel floor transformed to match camera yaw/squash/zoom
+    // 3. Baked voxel floor
     const floorCanvas = this.ensureFloorCanvas(gym);
     const origin0 = worldToScreen(0, 0, 0, cam, viewW, viewH, yaw);
     ctx.save();
@@ -451,7 +565,7 @@ export class GymVoxelRenderer {
     ctx.drawImage(floorCanvas, 0, 0);
     ctx.restore();
 
-    // 4. Thermal heatmap tiles, replay trail, hover & selection highlights
+    // 4. Thermal heatmap tiles & cursor overlays
     const stationByTile = new Map<string, GymStation>();
     for (const s of gym.stations) {
       stationByTile.set(`${s.x},${s.y}`, s);
@@ -505,11 +619,9 @@ export class GymVoxelRenderer {
       }
     }
 
-    // 5. Gather all 3D voxel drawables (stations, ghost preview, animated lifter avatar)
+    // 5. Gather all 3D voxel stacks (stations, ghost preview, ambient NPCs, player avatar)
     interface StackRenderItem {
-      modelId: GymVoxelModelId;
-      wx: number;
-      wy: number;
+      stack: BakedVoxelStack;
       localYaw: number;
       depth: number;
       sx: number;
@@ -519,6 +631,7 @@ export class GymVoxelRenderer {
       label?: string;
       speechBubble?: string | null;
       pulseColor?: string;
+      showPlumbob?: boolean;
     }
 
     const items: StackRenderItem[] = [];
@@ -530,9 +643,7 @@ export class GymVoxelRenderer {
       const stats = projection.byStationId[station.id];
       const intensity = getStationIntensity(stats, projection, heatmapMetric);
       items.push({
-        modelId: station.kind,
-        wx,
-        wy,
+        stack: getStationVoxelStack(station.kind, station.variant ?? 'standard'),
         localYaw: station.rotation * (Math.PI * 0.5),
         depth: proj.depth,
         sx: proj.sx,
@@ -552,9 +663,7 @@ export class GymVoxelRenderer {
       const wy = (ghostStation.y + 0.5) * TILE_VOXELS;
       const proj = worldToScreen(wx, wy, 0, cam, viewW, viewH, yaw);
       items.push({
-        modelId: ghostStation.kind,
-        wx,
-        wy,
+        stack: getStationVoxelStack(ghostStation.kind, ghostStation.variant ?? 'standard'),
         localYaw: ghostStation.rotation * (Math.PI * 0.5),
         depth: proj.depth + 0.5,
         sx: proj.sx,
@@ -564,31 +673,39 @@ export class GymVoxelRenderer {
       });
     }
 
+    const animToggle = (Math.floor(timeMs / 190) % 2) as 0 | 1;
+
+    for (const npc of ambientNpcs) {
+      const wx = (npc.x + 0.5) * TILE_VOXELS;
+      const wy = (npc.y + 0.5) * TILE_VOXELS;
+      const proj = worldToScreen(wx, wy, 0, cam, viewW, viewH, yaw);
+      items.push({
+        stack: getAvatarVoxelStack(npc.appearance, npc.mode, animToggle),
+        localYaw: npc.facingLeft ? Math.PI * 0.5 : 0,
+        depth: proj.depth + 1.5,
+        sx: proj.sx,
+        sy: proj.sy,
+        alpha: 1,
+        selected: false,
+        speechBubble: npc.bubble,
+      });
+    }
+
     if (avatarState) {
       const wx = (avatarState.x + 0.5) * TILE_VOXELS;
       const wy = (avatarState.y + 0.5) * TILE_VOXELS;
       const proj = worldToScreen(wx, wy, 0, cam, viewW, viewH, yaw);
-      const animToggle = Math.floor(timeMs / 190) % 2;
-      const avatarModel: GymVoxelModelId =
-        avatarState.mode === 'train'
-          ? animToggle === 0
-            ? 'lifter_train_0'
-            : 'lifter_train_1'
-          : animToggle === 0
-            ? 'lifter_walk_0'
-            : 'lifter_walk_1';
-
+      const avatarMode = avatarState.mode === 'train' ? 'train' : 'walk';
       items.push({
-        modelId: avatarModel,
-        wx,
-        wy,
+        stack: getAvatarVoxelStack(playerAppearance, avatarMode, animToggle),
         localYaw: avatarState.facingLeft ? Math.PI * 0.5 : 0,
-        depth: proj.depth + 2,
+        depth: proj.depth + 2.2,
         sx: proj.sx,
         sy: proj.sy,
         alpha: 1,
         selected: false,
         speechBubble: avatarState.speechBubble,
+        showPlumbob: true,
       });
     }
 
@@ -596,13 +713,11 @@ export class GymVoxelRenderer {
 
     // 6. Cast ground shadow pass
     ctx.save();
-    ctx.globalAlpha = 0.24;
+    ctx.globalAlpha = lightColors.shadowAlpha;
     for (const item of items) {
       if (item.alpha < 1) continue;
-      const stack = registry.get(item.modelId);
-      if (!stack) continue;
       const entry = this.getOrBakeYawEntry(
-        stack,
+        item.stack,
         yaw + item.localYaw,
         cam.squash,
         cam.sliceSpread,
@@ -616,7 +731,7 @@ export class GymVoxelRenderer {
     }
     ctx.restore();
 
-    // 7. Voxel-stack diffuse + emissive + live pulse pass
+    // 7. Voxel-stack diffuse pass
     for (const item of items) {
       if (item.pulseColor) {
         const ring = (pulsePhase % (Math.PI * 2)) / (Math.PI * 2);
@@ -638,31 +753,61 @@ export class GymVoxelRenderer {
         ctx.restore();
       }
 
-      const stack = registry.get(item.modelId);
-      if (!stack) continue;
       const entry = this.getOrBakeYawEntry(
-        stack,
+        item.stack,
         yaw + item.localYaw,
         cam.squash,
         cam.sliceSpread,
         cam.zoom,
       );
-
       ctx.save();
       ctx.globalAlpha = item.alpha;
-      const dx = Math.round(item.sx - entry.offsetX);
-      const dy = Math.round(item.sy - entry.offsetY);
-      ctx.drawImage(entry.canvas, dx, dy);
-      if (entry.emissiveCanvas) {
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.globalAlpha = 0.65 * item.alpha;
-        ctx.drawImage(entry.emissiveCanvas, dx, dy);
-      }
+      ctx.drawImage(
+        entry.canvas,
+        Math.round(item.sx - entry.offsetX),
+        Math.round(item.sy - entry.offsetY),
+      );
       ctx.restore();
     }
 
-    // 8. Top HUD-free classic Habbo selection tags & avatar speech bubbles
+    // 8. Atmospheric lighting mood tint (before emissive glow so screens & neon punch through!)
+    if (lightColors.overlayAlpha > 0) {
+      ctx.save();
+      ctx.fillStyle = lightColors.overlayColor;
+      ctx.globalAlpha = lightColors.overlayAlpha;
+      ctx.fillRect(0, 0, viewW, viewH);
+      ctx.restore();
+    }
+
+    // 9. Emissive glow pass (treadmill displays, smoothie neon sign, boombox EQ, teal headband)
     for (const item of items) {
+      const entry = this.getOrBakeYawEntry(
+        item.stack,
+        yaw + item.localYaw,
+        cam.squash,
+        cam.sliceSpread,
+        cam.zoom,
+      );
+      if (!entry.emissiveCanvas) continue;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = lightColors.emissiveBoost * item.alpha;
+      ctx.drawImage(
+        entry.emissiveCanvas,
+        Math.round(item.sx - entry.offsetX),
+        Math.round(item.sy - entry.offsetY),
+      );
+      ctx.restore();
+    }
+
+    // 10. Sims floating Plumbob + classic Habbo speech bubbles & station tags
+    for (const item of items) {
+      const headTopY = item.sy - 24 * cam.zoom * cam.sliceSpread;
+
+      if (item.showPlumbob) {
+        drawSimsPlumbob(ctx, item.sx, headTopY - 12, plumbobMood, timeMs);
+      }
+
       const bubbleText = item.speechBubble ?? (item.selected ? item.label : null);
       if (!bubbleText) continue;
       const clean = bubbleText.length > 34 ? `${bubbleText.slice(0, 33)}…` : bubbleText;
@@ -672,7 +817,7 @@ export class GymVoxelRenderer {
       const bw = tw + 12;
       const bh = 18;
       const bx = Math.round(item.sx - bw / 2);
-      const by = Math.round(item.sy - 26 * cam.zoom * cam.sliceSpread - 18);
+      const by = Math.round(headTopY - (item.showPlumbob ? 44 : 18));
       ctx.fillStyle = WORLD_CHROME_COLORS.bubbleBg;
       ctx.fillRect(bx, by, bw, bh);
       ctx.strokeStyle = WORLD_CHROME_COLORS.outline;
