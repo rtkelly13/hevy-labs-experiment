@@ -1,6 +1,7 @@
 import type { GymStation, StationVariant } from '@/lib/gym/schema';
 import {
   getVariantStyle,
+  mulberry32,
   sampleOceanDepth,
   sampleOceanDepthRgba,
   withAlpha,
@@ -1470,8 +1471,8 @@ export function drawTopDownCar(
 ): void {
   const len = lengthPx;
   const wid = lengthPx * 0.48;
-  const r = wid * 0.34;
-  const bodyColor = palette.carBodies[Math.abs(bodyColorIndex) % palette.carBodies.length];
+  const r = wid * 0.32;
+  const body = palette.carBodies[Math.abs(bodyColorIndex) % palette.carBodies.length];
 
   ctx.save();
   ctx.translate(cx, cy);
@@ -1480,41 +1481,74 @@ export function drawTopDownCar(
   // Directional soft shadow
   ctx.fillStyle = palette.shadowStrong;
   ctx.beginPath();
-  ctx.roundRect(-len * 0.5 + len * 0.06, -wid * 0.5 + len * 0.08, len, wid, r);
+  ctx.roundRect(-len * 0.5 + len * 0.06, -wid * 0.5 + len * 0.09, len, wid, r);
   ctx.fill();
 
-  // Sedan body silhouette
-  ctx.fillStyle = bodyColor;
+  // Crisp architectural sedan body silhouette
+  ctx.fillStyle = body;
   ctx.strokeStyle = palette.carOutline;
-  ctx.lineWidth = Math.max(0.8, len * 0.025);
+  ctx.lineWidth = Math.max(0.7, len * 0.022);
   ctx.beginPath();
   ctx.roundRect(-len * 0.5, -wid * 0.5, len, wid, r);
   ctx.fill();
   ctx.stroke();
 
-  // Side mirrors
-  ctx.fillStyle = bodyColor;
-  ctx.fillRect(len * 0.08, -wid * 0.58, len * 0.08, wid * 0.1);
-  ctx.fillRect(len * 0.08, wid * 0.48, len * 0.08, wid * 0.1);
+  // Hood & trunk panel seams (crisp cut lines)
+  ctx.strokeStyle = palette.carPanelSeam;
+  ctx.lineWidth = Math.max(0.5, len * 0.011);
+  ctx.beginPath();
+  ctx.moveTo(-len * 0.27, -wid * 0.46);
+  ctx.lineTo(-len * 0.27, wid * 0.46);
+  ctx.moveTo(len * 0.24, -wid * 0.46);
+  ctx.lineTo(len * 0.24, wid * 0.46);
+  ctx.stroke();
 
-  // Windshield & rear glass cabin
+  // Side mirrors (rounded housings + glass dot)
+  for (const side of [-1, 1] as const) {
+    const my = side < 0 ? -wid * 0.56 : wid * 0.46;
+    ctx.fillStyle = body;
+    ctx.strokeStyle = palette.carOutline;
+    ctx.lineWidth = Math.max(0.5, len * 0.012);
+    ctx.beginPath();
+    ctx.roundRect(len * 0.03, my, len * 0.11, wid * 0.1, len * 0.02);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = palette.carGlass;
+    ctx.fillRect(len * 0.045, my + wid * 0.02, len * 0.06, wid * 0.05);
+  }
+
+  // Greenhouse glass (windshield + rear window)
   ctx.fillStyle = palette.carGlass;
+  ctx.strokeStyle = palette.carOutline;
+  ctx.lineWidth = Math.max(0.5, len * 0.012);
   ctx.beginPath();
-  ctx.roundRect(-len * 0.28, -wid * 0.37, len * 0.54, wid * 0.74, r * 0.55);
+  ctx.roundRect(-len * 0.3, -wid * 0.37, len * 0.58, wid * 0.74, r * 0.5);
   ctx.fill();
+  ctx.stroke();
 
-  // Roof panel inside glass greenhouse
-  ctx.fillStyle = bodyColor;
+  // Roof panel (slightly darker) with center seam
+  ctx.fillStyle = palette.carRoof;
   ctx.beginPath();
-  ctx.roundRect(-len * 0.16, -wid * 0.31, len * 0.28, wid * 0.62, r * 0.35);
+  ctx.roundRect(-len * 0.17, -wid * 0.31, len * 0.3, wid * 0.62, r * 0.32);
   ctx.fill();
+  ctx.strokeStyle = palette.carPanelSeam;
+  ctx.lineWidth = Math.max(0.4, len * 0.008);
+  ctx.beginPath();
+  ctx.moveTo(0, -wid * 0.29);
+  ctx.lineTo(0, wid * 0.29);
+  ctx.stroke();
 
-  // Subtle windshield highlight streak
+  // Windshield reflection sheen (diagonal crisp streak) + rear-quarter glint
   ctx.strokeStyle = palette.carGlassSheen;
   ctx.lineWidth = Math.max(0.8, len * 0.024);
   ctx.beginPath();
-  ctx.moveTo(len * 0.18, -wid * 0.28);
-  ctx.lineTo(len * 0.22, wid * 0.22);
+  ctx.moveTo(-len * 0.16, -wid * 0.26);
+  ctx.lineTo(-len * 0.04, wid * 0.16);
+  ctx.stroke();
+  ctx.lineWidth = Math.max(0.5, len * 0.012);
+  ctx.beginPath();
+  ctx.moveTo(len * 0.12, -wid * 0.27);
+  ctx.lineTo(len * 0.18, 0);
   ctx.stroke();
 
   ctx.restore();
@@ -1528,50 +1562,96 @@ export function drawTopDownTree(
   seed: number,
   palette: TopDownPalette,
 ): void {
-  const r = radiusPx;
+  const r = Math.max(2, radiusPx);
+  const rnd = mulberry32((Math.floor(Math.abs(seed)) * 2654435761 + 1013904223) >>> 0);
 
   ctx.save();
   ctx.translate(cx, cy);
 
-  // Soft directional cast shadow (sun from upper-left -> shadow bottom-right)
+  // Ground cast shadow (sun upper-left -> shadow lower-right)
   ctx.fillStyle = palette.shadow;
   ctx.beginPath();
-  ctx.arc(r * 0.32, r * 0.38, r * 1.04, 0, Math.PI * 2);
+  ctx.ellipse(r * 0.34, r * 0.42, r * 1.08, r * 0.98, 0.1, 0, Math.PI * 2);
   ctx.fill();
 
-  // Scalloped organic foliage silhouette
-  const drawCanopyBlob = (scale: number, ox: number, oy: number, fill: string, stroke?: string) => {
-    const lobes = 10;
-    ctx.beginPath();
-    for (let i = 0; i <= lobes; i++) {
-      const a = (i / lobes) * Math.PI * 2;
-      const jitter = 1 + Math.sin(a * 3 + seed * 2.1) * 0.1 + Math.cos(a * 5 + seed) * 0.06;
-      const px = ox + Math.cos(a) * r * scale * jitter;
-      const py = oy + Math.sin(a) * r * scale * jitter;
-      if (i === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
-    }
-    ctx.closePath();
+  // Organic multi-lobed canopy cluster — deterministic per seed
+  interface CanopyLobe {
+    a: number;
+    dist: number;
+    rx: number;
+    ry: number;
+  }
+  const lobeCount = 8 + Math.floor(rnd() * 3);
+  const lobes: CanopyLobe[] = [];
+  for (let i = 0; i < lobeCount; i++) {
+    const a = (i / lobeCount) * Math.PI * 2 + rnd() * 0.55;
+    lobes.push({
+      a,
+      dist: r * (0.34 + rnd() * 0.42),
+      rx: r * (0.4 + rnd() * 0.24),
+      ry: r * (0.3 + rnd() * 0.2),
+    });
+  }
+
+  const fillCluster = (fill: string, scale: number, ox: number, oy: number): void => {
     ctx.fillStyle = fill;
-    ctx.fill();
-    if (stroke) {
-      ctx.strokeStyle = stroke;
-      ctx.lineWidth = Math.max(0.8, r * 0.055);
-      ctx.stroke();
+    for (const lobe of lobes) {
+      ctx.save();
+      ctx.translate(ox + Math.cos(lobe.a) * lobe.dist * scale, oy + Math.sin(lobe.a) * lobe.dist * scale);
+      ctx.rotate(lobe.a);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, lobe.rx * scale, lobe.ry * scale, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
     }
   };
 
-  drawCanopyBlob(1.0, 0, 0, palette.treeCanopyOuter, palette.treeOutline);
-  drawCanopyBlob(0.78, -r * 0.12, -r * 0.12, palette.treeCanopyMid);
-  drawCanopyBlob(0.46, -r * 0.24, -r * 0.24, palette.treeCanopyLight);
+  // Cool shaded under-wash (lower-right bias) -> warm sunlit crown (upper-left bias)
+  fillCluster(palette.treeCanopyShade, 1.0, r * 0.1, r * 0.12);
+  fillCluster(palette.treeCanopyOuter, 0.97, 0, 0);
+  fillCluster(palette.treeCanopyMid, 0.74, -r * 0.04, -r * 0.05);
+  fillCluster(palette.treeCanopySun, 0.46, -r * 0.14, -r * 0.16);
 
-  // Fine architectural crown stipple dots
-  ctx.fillStyle = withAlpha(palette.treeOutline, 0.28);
-  for (let i = 0; i < 6; i++) {
-    const a = seed + i * 1.07;
-    const dist = r * (0.25 + ((i * 37) % 10) * 0.045);
+  // Fine scalloped ink rim around each foliage lobe
+  ctx.strokeStyle = palette.treeInk;
+  ctx.lineWidth = Math.max(0.7, r * 0.045);
+  ctx.lineCap = 'round';
+  for (const lobe of lobes) {
+    ctx.save();
+    ctx.translate(Math.cos(lobe.a) * lobe.dist, Math.sin(lobe.a) * lobe.dist);
+    ctx.rotate(lobe.a);
     ctx.beginPath();
-    ctx.arc(Math.cos(a) * dist, Math.sin(a) * dist, Math.max(0.8, r * 0.05), 0, Math.PI * 2);
+    ctx.ellipse(0, 0, lobe.rx * 0.97, lobe.ry * 0.97, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Fine ink branch veins fanning across the crown (wash-on-ink detail)
+  ctx.strokeStyle = withAlpha(palette.treeInk, 0.55);
+  ctx.lineWidth = Math.max(0.6, r * 0.028);
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2 + rnd() * 0.4;
+    const from = r * 0.16;
+    const to = r * (0.7 + rnd() * 0.4);
+    const bend = (rnd() - 0.5) * r * 0.18;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * from, Math.sin(a) * from);
+    ctx.quadraticCurveTo(
+      Math.cos(a) * to * 0.6 + bend,
+      Math.sin(a) * to * 0.6 - bend,
+      Math.cos(a) * to,
+      Math.sin(a) * to,
+    );
+    ctx.stroke();
+  }
+
+  // Sparse feathering stipple dots (soft ink wash texture)
+  ctx.fillStyle = withAlpha(palette.treeInk, 0.3);
+  for (let i = 0; i < 7; i++) {
+    const a = rnd() * Math.PI * 2;
+    const dist = r * (0.2 + rnd() * 0.7);
+    ctx.beginPath();
+    ctx.arc(Math.cos(a) * dist, Math.sin(a) * dist, Math.max(0.6, r * 0.035), 0, Math.PI * 2);
     ctx.fill();
   }
 

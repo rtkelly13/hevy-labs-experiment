@@ -30,6 +30,7 @@ import {
   CONGESTION_BAND_COLORS,
   TOPDOWN_PALETTES,
   getMuscleTerritoryStyle,
+  mulberry32,
   sampleFlowRibbonColors,
   sampleSolarDistanceRgba,
   withAlpha,
@@ -168,6 +169,165 @@ export interface ComputeAllFloorsLayoutParams {
 
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
+}
+
+// ---------------------------------------------------------------------------
+// Deterministic cached micro-surface material textures (Experiment Lane B).
+//
+// Each offscreen pattern canvas is built once per theme/kind with a fixed
+// mulberry32 seed and reused across frames — zero `Math.random()`, so the
+// rendered pixels stay byte-identical across passes and machines.
+// ---------------------------------------------------------------------------
+
+const GRID_PATTERN_SIZE = 32;
+const AGGREGATE_PATTERN_SIZE = 48;
+
+type GridPatternKind = 'concrete' | 'wood' | 'rubber' | 'turf';
+type AggregatePatternKind = 'asphalt';
+
+const gridPatternCache = new Map<string, HTMLCanvasElement>();
+const aggregatePatternCache = new Map<string, HTMLCanvasElement>();
+
+function makePatternSurface(size: number): {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+} {
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas 2D context unavailable for material pattern');
+  return { canvas, ctx };
+}
+
+function buildGridPattern(theme: TopDownTheme, kind: GridPatternKind): HTMLCanvasElement {
+  const key = `${theme}:${kind}`;
+  const cached = gridPatternCache.get(key);
+  if (cached) return cached;
+
+  const { canvas, ctx } = makePatternSurface(GRID_PATTERN_SIZE);
+  const p = TOPDOWN_PALETTES[theme];
+  const n = GRID_PATTERN_SIZE;
+  ctx.clearRect(0, 0, n, n);
+
+  if (kind === 'concrete') {
+    // Limestone micro-aggregate: fine light & dark mineral flecks.
+    const rnd = mulberry32(0x50c1ae);
+    for (let i = 0; i < 72; i++) {
+      const x = rnd() * n;
+      const y = rnd() * n;
+      const d = 0.5 + rnd() * 1.5;
+      ctx.fillStyle = rnd() < 0.5 ? p.concreteGrainA : p.concreteGrainB;
+      ctx.beginPath();
+      ctx.arc(x, y, d, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (kind === 'wood') {
+    // Warm oak plank: wavy grain lines, a butt end-joint & a small knot.
+    const rnd = mulberry32(0x0a6b3e);
+    ctx.lineWidth = 0.8;
+    for (let i = 0; i < 5; i++) {
+      const baseY = ((i + 0.5) * n) / 5;
+      ctx.strokeStyle = i % 2 === 0 ? p.woodGrain : p.woodGrainDark;
+      ctx.beginPath();
+      for (let x = 0; x <= n; x += 4) {
+        const yy = baseY + Math.sin(x * 0.42 + rnd() * 6.28) * 0.8;
+        if (x === 0) ctx.moveTo(x, yy);
+        else ctx.lineTo(x, yy);
+      }
+      ctx.stroke();
+    }
+    const jx = 3 + rnd() * (n - 6);
+    ctx.strokeStyle = p.woodEndJoint;
+    ctx.beginPath();
+    ctx.moveTo(jx, 0.5);
+    ctx.lineTo(jx, n - 0.5);
+    ctx.stroke();
+    ctx.fillStyle = p.woodGrainDark;
+    ctx.beginPath();
+    ctx.arc(n * 0.72, n * 0.42, 1.4, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (kind === 'rubber') {
+    // Brushed rubber mat: fine directional horizontal flecks.
+    const rnd = mulberry32(0xbb01);
+    for (let i = 0; i < 90; i++) {
+      const x = rnd() * n;
+      const y = rnd() * n;
+      const w = 1.1 + rnd() * 2.1;
+      ctx.fillStyle = p.rubberBrush;
+      ctx.fillRect(x, y, w, 0.7);
+    }
+  } else {
+    // Turf: short mown-blade stipple layered onto the alternating sprint stripes.
+    const rnd = mulberry32(0x7d9e);
+    for (let i = 0; i < 130; i++) {
+      const x = rnd() * n;
+      const y = rnd() * n;
+      ctx.fillStyle = rnd() < 0.55 ? p.turfMowLight : p.turfMowDark;
+      ctx.fillRect(x, y, 0.8, 1.2 + rnd() * 1.4);
+    }
+  }
+
+  gridPatternCache.set(key, canvas);
+  return canvas;
+}
+
+function buildAggregatePattern(theme: TopDownTheme, kind: AggregatePatternKind): HTMLCanvasElement {
+  const key = `${theme}:${kind}`;
+  const cached = aggregatePatternCache.get(key);
+  if (cached) return cached;
+
+  const { canvas, ctx } = makePatternSurface(AGGREGATE_PATTERN_SIZE);
+  const p = TOPDOWN_PALETTES[theme];
+  const n = AGGREGATE_PATTERN_SIZE;
+  ctx.clearRect(0, 0, n, n);
+
+  // Subtle asphalt aggregate: dense light/dark grit.
+  const rnd = mulberry32(0xa5fa);
+  for (let i = 0; i < 120; i++) {
+    const x = rnd() * n;
+    const y = rnd() * n;
+    const d = 0.5 + rnd() * 1.2;
+    ctx.fillStyle = rnd() < 0.62 ? p.asphaltAggregateA : p.asphaltAggregateB;
+    ctx.fillRect(x, y, d, d);
+  }
+
+  aggregatePatternCache.set(key, canvas);
+  return canvas;
+}
+
+/**
+ * Prepare a cached pattern for painting, mapping one pattern tile to `cellPx`
+ * and anchoring it to (originX, originY) so periods align with floor tiles.
+ * Built once per frame and reused across every tile of that material.
+ */
+function makeGridPattern(
+  ctx: CanvasRenderingContext2D,
+  canvas: HTMLCanvasElement,
+  cellPx: number,
+  originX: number,
+  originY: number,
+): CanvasPattern | null {
+  const pattern = ctx.createPattern(canvas, 'repeat');
+  if (!pattern) return null;
+  const scale = cellPx / canvas.width;
+  pattern.setTransform({ a: scale, b: 0, c: 0, d: scale, e: originX, f: originY });
+  return pattern;
+}
+
+/** Paint a cached pattern at fixed screen-space scale (1 tile == canvas px). */
+function fillFixedPattern(
+  ctx: CanvasRenderingContext2D,
+  canvas: HTMLCanvasElement,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+): void {
+  const pattern = ctx.createPattern(canvas, 'repeat');
+  if (!pattern) return;
+  ctx.fillStyle = pattern;
+  ctx.fillRect(x, y, w, h);
 }
 
 export function computeSingleLevelTransform(
@@ -641,6 +801,16 @@ function drawSiteApron(
     ctx.fillStyle = palette.asphalt;
     ctx.fillRect(clipX, clipY, clipW, clipH);
 
+    // Cached asphalt aggregate micro-texture (removes the flat solid wash)
+    fillFixedPattern(
+      ctx,
+      buildAggregatePattern(palette.theme, 'asphalt'),
+      clipX,
+      clipY,
+      clipW,
+      clipH,
+    );
+
     // Subtle asphalt texture bands
     ctx.fillStyle = palette.asphaltGrain;
     for (let y = clipY; y < clipY + clipH; y += Math.max(8, tilePx * 0.45)) {
@@ -818,6 +988,14 @@ function drawSiteApron(
     const roadY = originY + bh + walkMargin;
     ctx.fillStyle = palette.asphalt;
     ctx.fillRect(clipX, roadY, clipW, clipY + clipH - roadY);
+    fillFixedPattern(
+      ctx,
+      buildAggregatePattern(palette.theme, 'asphalt'),
+      clipX,
+      roadY,
+      clipW,
+      clipY + clipH - roadY,
+    );
     ctx.strokeStyle = palette.curb;
     ctx.lineWidth = 1.4;
     ctx.beginPath();
@@ -1002,6 +1180,16 @@ function drawFloors(
   const { originX, originY, tilePx } = transform;
   const { width: gw, height: gh } = level.grid;
 
+  // Cached micro-surface texture canvases (built once per theme, seeded + deterministic)
+  const concreteTex = buildGridPattern(palette.theme, 'concrete');
+  const woodTex = buildGridPattern(palette.theme, 'wood');
+  const rubberTex = buildGridPattern(palette.theme, 'rubber');
+  const turfTex = buildGridPattern(palette.theme, 'turf');
+  const concretePat = makeGridPattern(ctx, concreteTex, tilePx, originX, originY);
+  const woodPat = makeGridPattern(ctx, woodTex, tilePx, originX, originY);
+  const rubberPat = makeGridPattern(ctx, rubberTex, tilePx, originX, originY);
+  const turfPat = makeGridPattern(ctx, turfTex, tilePx, originX, originY);
+
   ctx.save();
   if (softenForUnderlay) {
     ctx.globalAlpha = 0.45;
@@ -1017,45 +1205,50 @@ function drawFloors(
         case 'concrete': {
           ctx.fillStyle = palette.concrete;
           ctx.fillRect(tx, ty, tilePx, tilePx);
+          // Cached limestone micro-aggregate speckle
+          if (concretePat) {
+            ctx.fillStyle = concretePat;
+            ctx.fillRect(tx, ty, tilePx, tilePx);
+          }
           ctx.strokeStyle = palette.concreteSeam;
           ctx.lineWidth = 0.55;
           ctx.strokeRect(tx, ty, tilePx, tilePx);
-          // Subtle mineral specks
-          ctx.fillStyle = palette.concreteSpeck;
-          const seed = (x * 31 + y * 17) % 11;
-          ctx.fillRect(tx + ((seed * 7) % 10) * tilePx * 0.09, ty + ((seed * 3) % 10) * tilePx * 0.09, 1.4, 1.4);
           break;
         }
         case 'wood': {
           ctx.fillStyle = (x + y) % 2 === 0 ? palette.wood : palette.woodAlt;
           ctx.fillRect(tx, ty, tilePx, tilePx);
+          // Cached warm oak plank grain + end joints
+          if (woodPat) {
+            ctx.fillStyle = woodPat;
+            ctx.fillRect(tx, ty, tilePx, tilePx);
+          }
           ctx.strokeStyle = palette.woodGrain;
           ctx.lineWidth = 0.55;
-          for (let p = 1; p < 4; p++) {
-            const py = ty + (tilePx * p) / 4;
-            ctx.beginPath();
-            ctx.moveTo(tx, py);
-            ctx.lineTo(tx + tilePx, py);
-            ctx.stroke();
-          }
+          ctx.strokeRect(tx, ty, tilePx, tilePx);
           break;
         }
         case 'rubber': {
           ctx.fillStyle = palette.rubber;
           ctx.fillRect(tx, ty, tilePx, tilePx);
+          // Cached brushed rubber mat texture
+          if (rubberPat) {
+            ctx.fillStyle = rubberPat;
+            ctx.fillRect(tx, ty, tilePx, tilePx);
+          }
           ctx.strokeStyle = palette.rubberSeam;
           ctx.lineWidth = 0.6;
           ctx.strokeRect(tx, ty, tilePx, tilePx);
-          // Subtle rubber micro-flecks
-          ctx.fillStyle = palette.rubberSpeck;
-          const s = (x * 13 + y * 29) % 7;
-          ctx.fillRect(tx + tilePx * (0.2 + s * 0.08), ty + tilePx * 0.3, 1.2, 1.2);
-          ctx.fillRect(tx + tilePx * (0.7 - s * 0.05), ty + tilePx * 0.72, 1.2, 1.2);
           break;
         }
         case 'turf': {
           ctx.fillStyle = x % 2 === 0 ? palette.turf : palette.turfStripe;
           ctx.fillRect(tx, ty, tilePx, tilePx);
+          // Cached mown-blade micro-texture over alternating sprint stripes
+          if (turfPat) {
+            ctx.fillStyle = turfPat;
+            ctx.fillRect(tx, ty, tilePx, tilePx);
+          }
           // Subtle brushed sprint lane hash marks
           ctx.strokeStyle = palette.turfLine;
           ctx.lineWidth = Math.max(0.6, tilePx * 0.024);
