@@ -37,6 +37,7 @@ export const PRESET_GYMS: readonly GymSpec[] = [
       wallStyle: 'slate',
       lighting: 'night',
       accent: 'cobalt',
+      surroundings: 'retail_carpark',
     },
     grid: { width: 12, height: 10, defaultFloor: 'rubber' },
     floors: [
@@ -87,6 +88,7 @@ export const PRESET_GYMS: readonly GymSpec[] = [
       wallStyle: 'wood_panel',
       lighting: 'morning',
       accent: 'emerald',
+      surroundings: 'suburban_garden',
     },
     grid: { width: 8, height: 8, defaultFloor: 'wood' },
     floors: [
@@ -125,6 +127,7 @@ export const PRESET_GYMS: readonly GymSpec[] = [
       wallStyle: 'concrete',
       lighting: 'golden',
       accent: 'crimson',
+      surroundings: 'industrial_yard',
     },
     grid: { width: 10, height: 8, defaultFloor: 'concrete' },
     floors: [
@@ -163,6 +166,7 @@ export const PRESET_GYMS: readonly GymSpec[] = [
       wallStyle: 'brick',
       lighting: 'day',
       accent: 'amber',
+      surroundings: 'city_street',
     },
     grid: { width: 10, height: 10, defaultFloor: 'turf' },
     floors: [
@@ -202,6 +206,7 @@ export const PRESET_GYMS: readonly GymSpec[] = [
       wallStyle: 'pastel_tile',
       lighting: 'night',
       accent: 'violet',
+      surroundings: 'city_street',
     },
     grid: { width: 8, height: 8, defaultFloor: 'rubber' },
     floors: [

@@ -214,6 +214,31 @@ export const PLUMBOB_COLORS = {
   strained: { light: '#fde047', mid: '#f97316', dark: '#c2410c' },
 } as const;
 
+export const EXTERIOR_COLORS = {
+  asphaltA: '#2a2f3a',
+  asphaltB: '#252a34',
+  asphaltSpeck: '#3d4454',
+  asphaltOil: '#1d2230',
+  paintWhite: '#dce3ee',
+  paintYellow: '#eab308',
+  sidewalkA: '#9ea6b3',
+  sidewalkB: '#9199a6',
+  sidewalkSeam: '#757d8a',
+  lawnA: '#428749',
+  lawnB: '#3a7a42',
+  lawnFlower: '#f5d061',
+  gardenPath: '#bfa584',
+  drivewayA: '#5f6775',
+  drivewayB: '#555d6b',
+  yardA: '#5b626e',
+  yardB: '#515863',
+  plinthConcrete: '#4c5466',
+  plinthClay: '#6e503c',
+  plinthBedrock: '#2b2f3d',
+  lampGlow: '#ffcf70',
+  neonGlow: '#4ce3c5',
+} as const;
+
 export const WORLD_CHROME_COLORS = {
   windowFrame: '#414b5e',
   windowSheen: '#ebf8ff',

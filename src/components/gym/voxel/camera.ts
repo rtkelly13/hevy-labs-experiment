@@ -39,8 +39,8 @@ export function createGymCamera(gridWidth: number, gridHeight: number): VoxelCam
     targetYaw: ISO_OFFSET,
     squash: 0.54,
     targetSquash: 0.54,
-    zoom: 2.35,
-    targetZoom: 2.35,
+    zoom: 1.75,
+    targetZoom: 1.75,
     sliceSpread: 1.0,
   };
 }

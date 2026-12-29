@@ -4,6 +4,7 @@ import type {
   LightingMood,
   StationKind,
   StationVariant,
+  SurroundingStyle,
   WallStyle,
 } from './schema';
 
@@ -71,6 +72,18 @@ export const GYM_ACCENT_CATALOG: ReadonlyArray<{ id: GymAccent; name: string }> 
   { id: 'amber', name: 'Amber' },
   { id: 'violet', name: 'Violet' },
   { id: 'monochrome', name: 'Mono' },
+];
+
+export const SURROUNDING_STYLE_CATALOG: ReadonlyArray<{
+  id: SurroundingStyle;
+  name: string;
+  description: string;
+}> = [
+  { id: 'retail_carpark', name: 'Retail Car Park', description: 'Asphalt stalls, parked cars, sidewalk & lamps' },
+  { id: 'suburban_garden', name: 'Home Garden', description: 'Lawn, timber fence, driveway & trees' },
+  { id: 'city_street', name: 'City Corner', description: 'Crosswalk, vending machine, bike rack & street' },
+  { id: 'industrial_yard', name: 'Industrial Yard', description: 'Concrete lot, bollards, strongman tires & lights' },
+  { id: 'minimal', name: 'Minimal Cutout', description: 'Floating room diorama only' },
 ];
 
 export const STATION_CATALOG: readonly StationDefinition[] = [

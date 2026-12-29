@@ -3,7 +3,13 @@ import type { LifterAppearance, SimsStatusReport } from '@/lib/gym/motives';
 import type { AmbientNpc } from '@/lib/gym/npcSim';
 import { getFloorKindAt } from '@/lib/gym/pathfinding';
 import type { AvatarFrameState } from '@/lib/gym/replay';
-import { DEFAULT_GYM_THEME, type FloorKind, type GymSpec, type GymStation } from '@/lib/gym/schema';
+import {
+  DEFAULT_GYM_THEME,
+  type FloorKind,
+  type GymSpec,
+  type GymStation,
+  type SurroundingStyle,
+} from '@/lib/gym/schema';
 import {
   getEffectiveYaw,
   TILE_VOXELS,
@@ -11,8 +17,10 @@ import {
   type VoxelCameraState,
   type YawMode,
 } from './camera';
+import { buildExteriorProps, getExteriorPropStack } from './exteriorModels';
 import { getAvatarVoxelStack, getStationVoxelStack } from './gymModels';
 import {
+  EXTERIOR_COLORS,
   GYM_ACCENT_COLORS,
   GYM_MATERIAL_RAMPS,
   LIGHTING_MOOD_THEMES,
@@ -32,7 +40,8 @@ interface YawCacheEntry {
 }
 
 const YAW_BUCKETS = 96;
-const MAX_CACHE_ENTRIES = 900;
+const MAX_CACHE_ENTRIES = 1000;
+const PLOT_MARGIN_TILES = 4;
 
 function normalizeYawBucket(angle: number): { bucket: number; bucketYaw: number } {
   const twoPi = Math.PI * 2;
@@ -121,7 +130,6 @@ function drawSimsPlumbob(
   const colors = PLUMBOB_COLORS[mood];
 
   ctx.save();
-  // Left bright crystal facet
   drawScreenPoly(
     ctx,
     [
@@ -132,7 +140,6 @@ function drawSimsPlumbob(
     colors.light,
     WORLD_CHROME_COLORS.outline,
   );
-  // Right shaded crystal facet
   drawScreenPoly(
     ctx,
     [
@@ -143,7 +150,6 @@ function drawSimsPlumbob(
     colors.mid,
     WORLD_CHROME_COLORS.outline,
   );
-  // Inner highlight dot
   ctx.fillStyle = WORLD_CHROME_COLORS.bubbleBg;
   ctx.fillRect(Math.round(cx - spinW * 0.35), Math.round(y - 3), 2, 3);
   ctx.restore();
@@ -174,6 +180,159 @@ export class GymVoxelRenderer {
   private readonly yawCache = new Map<string, YawCacheEntry>();
   private floorCacheKey = '';
   private floorCanvas: HTMLCanvasElement | null = null;
+  private plotCacheKey = '';
+  private plotCanvas: HTMLCanvasElement | null = null;
+
+  /**
+   * Bakes the exterior neighborhood ground plane (car park asphalt + stalls,
+   * raised sidewalk apron, garden lawn, city crosswalks, or industrial yard).
+   */
+  private ensureExteriorPlotCanvas(
+    gym: GymSpec,
+    style: SurroundingStyle,
+  ): HTMLCanvasElement {
+    const key = `${gym.id}:${gym.grid.width}x${gym.grid.height}:${style}`;
+    if (this.plotCanvas && this.plotCacheKey === key) {
+      return this.plotCanvas;
+    }
+
+    const totalW = (gym.grid.width + PLOT_MARGIN_TILES * 2) * TILE_VOXELS;
+    const totalH = (gym.grid.height + PLOT_MARGIN_TILES * 2) * TILE_VOXELS;
+    const { canvas, ctx } = createOffscreen(totalW, totalH);
+
+    const gX0 = PLOT_MARGIN_TILES * TILE_VOXELS;
+    const gY0 = PLOT_MARGIN_TILES * TILE_VOXELS;
+    const gW = gym.grid.width * TILE_VOXELS;
+    const gH = gym.grid.height * TILE_VOXELS;
+    const gX1 = gX0 + gW;
+    const gY1 = gY0 + gH;
+
+    // 1. Base terrain across whole exterior plot
+    for (let ty = 0; ty < gym.grid.height + PLOT_MARGIN_TILES * 2; ty++) {
+      for (let tx = 0; tx < gym.grid.width + PLOT_MARGIN_TILES * 2; tx++) {
+        const checker = (tx + ty) % 2 === 0;
+        const px = tx * TILE_VOXELS;
+        const py = ty * TILE_VOXELS;
+
+        if (style === 'suburban_garden') {
+          ctx.fillStyle = checker ? EXTERIOR_COLORS.lawnA : EXTERIOR_COLORS.lawnB;
+          ctx.fillRect(px, py, TILE_VOXELS, TILE_VOXELS);
+          if ((tx * 7 + ty * 13) % 9 === 0) {
+            ctx.fillStyle = EXTERIOR_COLORS.lawnFlower;
+            ctx.fillRect(px + 5, py + 7, 2, 2);
+          }
+        } else if (style === 'industrial_yard') {
+          ctx.fillStyle = checker ? EXTERIOR_COLORS.yardA : EXTERIOR_COLORS.yardB;
+          ctx.fillRect(px, py, TILE_VOXELS, TILE_VOXELS);
+          ctx.fillStyle = EXTERIOR_COLORS.sidewalkSeam;
+          ctx.fillRect(px, py + 15, 16, 1);
+          ctx.fillRect(px + 15, py, 1, 16);
+        } else {
+          // Asphalt for retail_carpark and city_street
+          ctx.fillStyle = checker ? EXTERIOR_COLORS.asphaltA : EXTERIOR_COLORS.asphaltB;
+          ctx.fillRect(px, py, TILE_VOXELS, TILE_VOXELS);
+          ctx.fillStyle = EXTERIOR_COLORS.asphaltSpeck;
+          ctx.fillRect(px + ((tx * 5) % 12) + 2, py + ((ty * 7) % 12) + 2, 1, 1);
+          ctx.fillRect(px + ((tx * 11) % 11) + 3, py + ((ty * 3) % 11) + 3, 1, 1);
+        }
+      }
+    }
+
+    // 2. Sidewalk apron / patio hugging the gym building
+    if (style === 'retail_carpark' || style === 'city_street') {
+      const swPad = TILE_VOXELS + 4;
+      ctx.fillStyle = EXTERIOR_COLORS.sidewalkA;
+      ctx.fillRect(gX0 - swPad, gY0 - swPad, gW + swPad * 2, gH + swPad * 2);
+
+      // Paving slab lines
+      ctx.fillStyle = EXTERIOR_COLORS.sidewalkSeam;
+      for (let x = gX0 - swPad; x <= gX1 + swPad; x += TILE_VOXELS) {
+        ctx.fillRect(x, gY0 - swPad, 1, gH + swPad * 2);
+      }
+      for (let y = gY0 - swPad; y <= gY1 + swPad; y += TILE_VOXELS) {
+        ctx.fillRect(gX0 - swPad, y, gW + swPad * 2, 1);
+      }
+      // Crisp outer curb edge
+      ctx.strokeStyle = WORLD_CHROME_COLORS.outline;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(gX0 - swPad, gY0 - swPad, gW + swPad * 2, gH + swPad * 2);
+    } else if (style === 'suburban_garden') {
+      // Gravel driveway on east side + stepping-stone walkway at south entrance
+      ctx.fillStyle = EXTERIOR_COLORS.drivewayA;
+      ctx.fillRect(gX1 + 8, gY0, TILE_VOXELS * 3, gH + TILE_VOXELS * 4);
+      ctx.fillStyle = EXTERIOR_COLORS.drivewayB;
+      for (let y = gY0; y < totalH; y += 16) {
+        ctx.fillRect(gX1 + 8, y, TILE_VOXELS * 3, 1);
+      }
+      // Stepping stones leading to entrance
+      const midX = gX0 + Math.floor(gW * 0.45);
+      for (let step = 0; step < 5; step++) {
+        ctx.fillStyle = EXTERIOR_COLORS.gardenPath;
+        ctx.fillRect(midX - 10, gY1 + 6 + step * 12, 20, 8);
+      }
+    }
+
+    // 3. Road markings, parking bays, crosswalks & hazard stripes
+    if (style === 'retail_carpark') {
+      // Painted parking stalls along South apron
+      const bayTop = gY1 + TILE_VOXELS + 10;
+      const bayHeight = TILE_VOXELS * 2 + 6;
+      ctx.fillStyle = EXTERIOR_COLORS.paintWhite;
+      // Top parking stop bar
+      ctx.fillRect(gX0, bayTop, gW - TILE_VOXELS, 2);
+      for (let stall = 0; stall <= Math.floor(gym.grid.width / 2); stall++) {
+        const sx = gX0 + stall * (TILE_VOXELS * 2);
+        if (sx <= gX1) {
+          ctx.fillRect(sx, bayTop, 2, bayHeight);
+        }
+      }
+      // Oil stain detail in stall #2
+      ctx.fillStyle = EXTERIOR_COLORS.asphaltOil;
+      ctx.fillRect(gX0 + TILE_VOXELS * 2 + 8, bayTop + 14, 14, 10);
+
+      // Zebra crosswalk from lot to gym entrance
+      const crossX = gX1 - TILE_VOXELS * 2;
+      ctx.fillStyle = EXTERIOR_COLORS.paintYellow;
+      for (let s = 0; s < 5; s++) {
+        ctx.fillRect(crossX + s * 6, bayTop + 4, 3, 24);
+      }
+
+      // Side parking bays on East edge
+      const eastLeft = gX1 + TILE_VOXELS + 10;
+      ctx.fillStyle = EXTERIOR_COLORS.paintWhite;
+      ctx.fillRect(eastLeft, gY0, 2, gH - TILE_VOXELS);
+      for (let r = 0; r <= Math.floor(gym.grid.height / 2); r++) {
+        const sy = gY0 + r * (TILE_VOXELS * 2);
+        if (sy <= gY1) {
+          ctx.fillRect(eastLeft, sy, TILE_VOXELS * 2 + 4, 2);
+        }
+      }
+    } else if (style === 'city_street') {
+      // Dashed yellow street center line along south road
+      const roadMidY = gY1 + TILE_VOXELS * 2 + 12;
+      ctx.fillStyle = EXTERIOR_COLORS.paintYellow;
+      for (let x = 8; x < totalW - 8; x += 24) {
+        ctx.fillRect(x, roadMidY, 14, 2);
+      }
+      // White urban pedestrian crosswalk
+      const cwX = gX0 + Math.floor(gW * 0.42);
+      ctx.fillStyle = EXTERIOR_COLORS.paintWhite;
+      for (let stripe = 0; stripe < 5; stripe++) {
+        ctx.fillRect(cwX + stripe * 7, gY1 + TILE_VOXELS + 8, 4, 34);
+      }
+    } else if (style === 'industrial_yard') {
+      // Safety yellow & black hazard apron at outdoor strongman yard
+      const hazY = gY1 + 6;
+      for (let x = gX0; x < gX1; x += 8) {
+        ctx.fillStyle = (x / 8) % 2 === 0 ? EXTERIOR_COLORS.paintYellow : WORLD_CHROME_COLORS.outline;
+        ctx.fillRect(x, hazY, 8, 4);
+      }
+    }
+
+    this.plotCanvas = canvas;
+    this.plotCacheKey = key;
+    return canvas;
+  }
 
   private ensureFloorCanvas(gym: GymSpec): HTMLCanvasElement {
     const key = `${gym.id}:${gym.updatedAt}:${gym.grid.width}x${gym.grid.height}:${gym.grid.defaultFloor}:${gym.floors.length}`;
@@ -222,6 +381,13 @@ export class GymVoxelRenderer {
         }
       }
     }
+
+    // Welcome mat at the front gym doorway threshold
+    const doorX = Math.floor(pw * 0.45);
+    ctx.fillStyle = WORLD_CHROME_COLORS.outline;
+    ctx.fillRect(doorX - 10, ph - 10, 20, 8);
+    ctx.fillStyle = EXTERIOR_COLORS.paintYellow;
+    ctx.fillRect(doorX - 8, ph - 8, 16, 4);
 
     this.floorCanvas = canvas;
     this.floorCacheKey = key;
@@ -342,7 +508,54 @@ export class GymVoxelRenderer {
     return entry;
   }
 
-  private drawCutawayRoomShell(
+  /**
+   * Draws a chunky 3-stratum diorama cutaway plinth beneath the entire exterior
+   * neighborhood plot (concrete curb -> clay/gravel sub-base -> dark bedrock).
+   */
+  private drawNeighborhoodPlinth(
+    ctx: CanvasRenderingContext2D,
+    gym: GymSpec,
+    cam: VoxelCameraState,
+    viewW: number,
+    viewH: number,
+    yaw: number,
+    hasSurroundings: boolean,
+  ) {
+    const pad = hasSurroundings ? PLOT_MARGIN_TILES * TILE_VOXELS : 0;
+    const minX = -pad;
+    const minY = -pad;
+    const maxX = gym.grid.width * TILE_VOXELS + pad;
+    const maxY = gym.grid.height * TILE_VOXELS + pad;
+
+    const frontX = Math.sin(yaw) >= 0 ? maxX : minX;
+    const frontY = Math.cos(yaw) >= 0 ? maxY : minY;
+
+    const p = (wx: number, wy: number, wz: number) =>
+      worldToScreen(wx, wy, wz, cam, viewW, viewH, yaw);
+
+    const strata: ReadonlyArray<{ z0: number; z1: number; left: string; right: string }> = [
+      { z0: 0, z1: -3, left: EXTERIOR_COLORS.plinthConcrete, right: WORLD_CHROME_COLORS.slabRight },
+      { z0: -3, z1: -7, left: EXTERIOR_COLORS.plinthClay, right: EXTERIOR_COLORS.plinthClay },
+      { z0: -7, z1: -11, left: EXTERIOR_COLORS.plinthBedrock, right: EXTERIOR_COLORS.plinthBedrock },
+    ];
+
+    for (const s of strata) {
+      drawScreenPoly(
+        ctx,
+        [p(frontX, minY, s.z0), p(frontX, maxY, s.z0), p(frontX, maxY, s.z1), p(frontX, minY, s.z1)],
+        s.right,
+        WORLD_CHROME_COLORS.outline,
+      );
+      drawScreenPoly(
+        ctx,
+        [p(minX, frontY, s.z0), p(maxX, frontY, s.z0), p(maxX, frontY, s.z1), p(minX, frontY, s.z1)],
+        s.left,
+        WORLD_CHROME_COLORS.outline,
+      );
+    }
+  }
+
+  private drawCutawayRoomWalls(
     ctx: CanvasRenderingContext2D,
     gym: GymSpec,
     cam: VoxelCameraState,
@@ -358,12 +571,9 @@ export class GymVoxelRenderer {
     const W = gym.grid.width * TILE_VOXELS;
     const H = gym.grid.height * TILE_VOXELS;
     const wallZ = 28;
-    const slabZ = -4;
 
     const backX = Math.sin(yaw) >= 0 ? 0 : W;
     const backY = Math.cos(yaw) >= 0 ? 0 : H;
-    const frontX = backX === 0 ? W : 0;
-    const frontY = backY === 0 ? H : 0;
 
     const p = (wx: number, wy: number, wz: number) =>
       worldToScreen(wx, wy, wz, cam, viewW, viewH, yaw);
@@ -384,7 +594,7 @@ export class GymVoxelRenderer {
       WORLD_CHROME_COLORS.outline,
     );
 
-    // Wall material texture lines (brick courses, Nordic timber slats, or ceramic tiles)
+    // Wall material texture lines
     if (wallColors.pattern === 'brick' || wallColors.pattern === 'tile') {
       ctx.save();
       ctx.strokeStyle = wallColors.seamColor;
@@ -456,9 +666,9 @@ export class GymVoxelRenderer {
       WORLD_CHROME_COLORS.outline,
     );
 
-    // Window on back X-wall (sky color matches LightingMood!)
-    const winY0 = H * 0.28;
-    const winY1 = H * 0.62;
+    // Window on back X-wall
+    const winY0 = H * 0.24;
+    const winY1 = H * 0.64;
     drawScreenPoly(
       ctx,
       [p(backX, winY0, 22), p(backX, winY1, 22), p(backX, winY1, 9), p(backX, winY0, 9)],
@@ -478,7 +688,7 @@ export class GymVoxelRenderer {
     );
 
     // Branded gym banner / neon sign on back Y-wall
-    const posX0 = W * 0.32;
+    const posX0 = W * 0.3;
     const posX1 = W * 0.66;
     drawScreenPoly(
       ctx,
@@ -497,18 +707,19 @@ export class GymVoxelRenderer {
       accentColor,
     );
 
-    // Front floating floor diorama thickness slabs
+    // Subtle glowing wall LED gym clock on back Y-wall
+    const clkX0 = W * 0.74;
+    const clkX1 = W * 0.88;
     drawScreenPoly(
       ctx,
-      [p(frontX, 0, 0), p(frontX, H, 0), p(frontX, H, slabZ), p(frontX, 0, slabZ)],
-      WORLD_CHROME_COLORS.slabRight,
+      [p(clkX0, backY, 20), p(clkX1, backY, 20), p(clkX1, backY, 14), p(clkX0, backY, 14)],
+      WORLD_CHROME_COLORS.posterBg,
       WORLD_CHROME_COLORS.outline,
     );
     drawScreenPoly(
       ctx,
-      [p(0, frontY, 0), p(W, frontY, 0), p(W, frontY, slabZ), p(0, frontY, slabZ)],
-      WORLD_CHROME_COLORS.slabLeft,
-      WORLD_CHROME_COLORS.outline,
+      [p(clkX0 + 2, backY, 18), p(clkX1 - 2, backY, 18), p(clkX1 - 2, backY, 16), p(clkX0 + 2, backY, 16)],
+      EXTERIOR_COLORS.neonGlow,
     );
   }
 
@@ -535,6 +746,8 @@ export class GymVoxelRenderer {
     } = params;
 
     const theme = gym.theme ?? DEFAULT_GYM_THEME;
+    const surroundings = theme.surroundings ?? 'retail_carpark';
+    const hasSurroundings = surroundings !== 'minimal';
     const lightColors = LIGHTING_MOOD_THEMES[theme.lighting];
 
     const yaw = getEffectiveYaw(cam, yawMode);
@@ -547,17 +760,41 @@ export class GymVoxelRenderer {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.imageSmoothingEnabled = false;
 
-    // 1. Lighting-mood backdrop
+    // 1. Atmospheric sky/backdrop gradient
     const bg = ctx.createLinearGradient(0, 0, 0, viewH);
     bg.addColorStop(0, lightColors.backdropTop);
     bg.addColorStop(1, lightColors.backdropBottom);
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, viewW, viewH);
 
-    // 2. Dynamic cut-away walls
-    this.drawCutawayRoomShell(ctx, gym, cam, viewW, viewH, yaw);
+    // 2. Chunky stratified diorama plinth under the whole neighborhood plot
+    this.drawNeighborhoodPlinth(ctx, gym, cam, viewW, viewH, yaw, hasSurroundings);
 
-    // 3. Baked voxel floor
+    // 3. Exterior neighborhood ground plane (car park, garden, city street, or industrial yard)
+    if (hasSurroundings) {
+      const plotCanvas = this.ensureExteriorPlotCanvas(gym, surroundings);
+      const padVoxels = PLOT_MARGIN_TILES * TILE_VOXELS;
+      const plotOrigin = worldToScreen(-padVoxels, -padVoxels, -0.4, cam, viewW, viewH, yaw);
+      ctx.save();
+      ctx.setTransform(
+        cosZ,
+        sinZ * cam.squash,
+        -sinZ,
+        cosZ * cam.squash,
+        plotOrigin.sx,
+        plotOrigin.sy,
+      );
+      ctx.drawImage(plotCanvas, 0, 0);
+      ctx.restore();
+    }
+
+    // 4. Exterior props behind the gym back walls (split by depth relative to room center!)
+    const exteriorProps = buildExteriorProps(gym, surroundings);
+
+    // 5. Cut-away gym building back walls
+    this.drawCutawayRoomWalls(ctx, gym, cam, viewW, viewH, yaw);
+
+    // 6. Baked interior gym voxel floor (raised slightly above exterior sidewalk)
     const floorCanvas = this.ensureFloorCanvas(gym);
     const origin0 = worldToScreen(0, 0, 0, cam, viewW, viewH, yaw);
     ctx.save();
@@ -565,7 +802,7 @@ export class GymVoxelRenderer {
     ctx.drawImage(floorCanvas, 0, 0);
     ctx.restore();
 
-    // 4. Thermal heatmap tiles & cursor overlays
+    // 7. Thermal heatmap tiles & cursor overlays
     const stationByTile = new Map<string, GymStation>();
     for (const s of gym.stations) {
       stationByTile.set(`${s.x},${s.y}`, s);
@@ -619,7 +856,7 @@ export class GymVoxelRenderer {
       }
     }
 
-    // 5. Gather all 3D voxel stacks (stations, ghost preview, ambient NPCs, player avatar)
+    // 8. Gather all 3D voxel stacks (interior stations + exterior cars/lamps/trees + avatars)
     interface StackRenderItem {
       stack: BakedVoxelStack;
       localYaw: number;
@@ -632,9 +869,26 @@ export class GymVoxelRenderer {
       speechBubble?: string | null;
       pulseColor?: string;
       showPlumbob?: boolean;
+      castsLightPool?: boolean;
     }
 
     const items: StackRenderItem[] = [];
+
+    for (const prop of exteriorProps) {
+      const wx = (prop.tx + 0.5) * TILE_VOXELS;
+      const wy = (prop.ty + 0.5) * TILE_VOXELS;
+      const proj = worldToScreen(wx, wy, -0.3, cam, viewW, viewH, yaw);
+      items.push({
+        stack: getExteriorPropStack(prop.kind),
+        localYaw: prop.rotation,
+        depth: proj.depth,
+        sx: proj.sx,
+        sy: proj.sy,
+        alpha: 1,
+        selected: false,
+        castsLightPool: prop.castsLightPool,
+      });
+    }
 
     for (const station of gym.stations) {
       const wx = (station.x + 0.5) * TILE_VOXELS;
@@ -711,7 +965,7 @@ export class GymVoxelRenderer {
 
     items.sort((a, b) => a.depth - b.depth);
 
-    // 6. Cast ground shadow pass
+    // 9. Cast ground shadow pass
     ctx.save();
     ctx.globalAlpha = lightColors.shadowAlpha;
     for (const item of items) {
@@ -731,7 +985,27 @@ export class GymVoxelRenderer {
     }
     ctx.restore();
 
-    // 7. Voxel-stack diffuse pass
+    // 10. Warm volumetric ground light pools under streetlamps & neon signs in Golden/Night moods
+    if (theme.lighting === 'night' || theme.lighting === 'golden') {
+      const poolStrength = theme.lighting === 'night' ? 0.28 : 0.14;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const item of items) {
+        if (!item.castsLightPool) continue;
+        const rad = 36 * (cam.zoom / 1.8);
+        const grad = ctx.createRadialGradient(item.sx, item.sy, 2, item.sx, item.sy, rad);
+        grad.addColorStop(0, EXTERIOR_COLORS.lampGlow);
+        grad.addColorStop(1, 'transparent');
+        ctx.globalAlpha = poolStrength;
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.ellipse(item.sx, item.sy, rad, rad * cam.squash, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // 11. Voxel-stack diffuse pass
     for (const item of items) {
       if (item.pulseColor) {
         const ring = (pulsePhase % (Math.PI * 2)) / (Math.PI * 2);
@@ -770,7 +1044,7 @@ export class GymVoxelRenderer {
       ctx.restore();
     }
 
-    // 8. Atmospheric lighting mood tint (before emissive glow so screens & neon punch through!)
+    // 12. Atmospheric lighting mood wash
     if (lightColors.overlayAlpha > 0) {
       ctx.save();
       ctx.fillStyle = lightColors.overlayColor;
@@ -779,7 +1053,7 @@ export class GymVoxelRenderer {
       ctx.restore();
     }
 
-    // 9. Emissive glow pass (treadmill displays, smoothie neon sign, boombox EQ, teal headband)
+    // 13. Emissive glow pass (streetlamps, car headlights/taillights, vending machine, gym screens)
     for (const item of items) {
       const entry = this.getOrBakeYawEntry(
         item.stack,
@@ -800,7 +1074,7 @@ export class GymVoxelRenderer {
       ctx.restore();
     }
 
-    // 10. Sims floating Plumbob + classic Habbo speech bubbles & station tags
+    // 14. Sims floating Plumbob + speech bubbles & station tags
     for (const item of items) {
       const headTopY = item.sy - 24 * cam.zoom * cam.sliceSpread;
 

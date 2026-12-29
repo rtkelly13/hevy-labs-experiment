@@ -48,16 +48,25 @@ export type LightingMood = 'morning' | 'day' | 'golden' | 'night';
 
 export type GymAccent = 'crimson' | 'cobalt' | 'emerald' | 'amber' | 'violet' | 'monochrome';
 
+export type SurroundingStyle =
+  | 'retail_carpark'
+  | 'suburban_garden'
+  | 'city_street'
+  | 'industrial_yard'
+  | 'minimal';
+
 export interface GymTheme {
   wallStyle: WallStyle;
   lighting: LightingMood;
   accent: GymAccent;
+  surroundings?: SurroundingStyle;
 }
 
 export const DEFAULT_GYM_THEME: GymTheme = {
   wallStyle: 'plaster',
   lighting: 'day',
   accent: 'crimson',
+  surroundings: 'retail_carpark',
 };
 
 export interface HevyStationBinding {
@@ -161,6 +170,13 @@ const WALL_STYLES = new Set<string>([
 
 const LIGHTING_MOODS = new Set<string>(['morning', 'day', 'golden', 'night']);
 const GYM_ACCENTS = new Set<string>(['crimson', 'cobalt', 'emerald', 'amber', 'violet', 'monochrome']);
+const SURROUNDING_STYLES = new Set<string>([
+  'retail_carpark',
+  'suburban_garden',
+  'city_street',
+  'industrial_yard',
+  'minimal',
+]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -240,11 +256,22 @@ export function parseGymSpec(input: unknown): ParseGymSpecResult {
         typeof input.theme.accent === 'string' && GYM_ACCENTS.has(input.theme.accent)
           ? (input.theme.accent as GymAccent)
           : null;
+      let surroundings: SurroundingStyle | undefined;
+      if (input.theme.surroundings !== undefined) {
+        if (
+          typeof input.theme.surroundings === 'string' &&
+          SURROUNDING_STYLES.has(input.theme.surroundings)
+        ) {
+          surroundings = input.theme.surroundings as SurroundingStyle;
+        } else {
+          errors.push('theme.surroundings is invalid.');
+        }
+      }
       if (!wallStyle) errors.push('theme.wallStyle is invalid.');
       if (!lighting) errors.push('theme.lighting is invalid.');
       if (!accent) errors.push('theme.accent is invalid.');
       if (wallStyle && lighting && accent) {
-        theme = { wallStyle, lighting, accent };
+        theme = { wallStyle, lighting, accent, surroundings };
       }
     }
   }

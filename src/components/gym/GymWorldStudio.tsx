@@ -37,6 +37,7 @@ import {
   STATION_BY_KIND,
   STATION_CATALOG,
   STATION_VARIANT_CATALOG,
+  SURROUNDING_STYLE_CATALOG,
   WALL_STYLE_CATALOG,
   type StationCategory,
 } from '@/lib/gym/catalog';
@@ -1278,6 +1279,37 @@ export function GymWorldStudio({ initialSnapshot }: GymWorldStudioProps) {
                             {acc.name}
                           </button>
                         ))}
+                      </div>
+
+                      <div>
+                        <div className="mb-1 font-bold uppercase text-content-muted">
+                          Exterior Surroundings
+                        </div>
+                        <div className="grid grid-cols-2 gap-1">
+                          {SURROUNDING_STYLE_CATALOG.map((ext) => (
+                            <button
+                              key={ext.id}
+                              type="button"
+                              onClick={() =>
+                                setActiveGym((prev) => ({
+                                  ...prev,
+                                  theme: {
+                                    ...(prev.theme ?? DEFAULT_GYM_THEME),
+                                    surroundings: ext.id,
+                                  },
+                                  updatedAt: new Date().toISOString(),
+                                }))
+                              }
+                              className={`border px-2 py-1 text-left ${
+                                (activeTheme.surroundings ?? 'retail_carpark') === ext.id
+                                  ? 'border-edge-strong bg-accent-primary text-content-inverse font-bold'
+                                  : 'border-edge-subtle bg-surface-raised text-content-primary'
+                              }`}
+                            >
+                              {ext.name}
+                            </button>
+                          ))}
+                        </div>
                       </div>
                     </div>
 
