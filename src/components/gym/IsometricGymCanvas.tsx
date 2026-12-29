@@ -2,22 +2,29 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Badge, Button } from '@rtkelly-labs/design-system';
-import { Camera, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
-import { getStationIntensity, type GymHevyProjection, type HeatmapMetric } from '@/lib/gym/mapper';
-import { getFloorKindAt } from '@/lib/gym/pathfinding';
+import {
+  Camera,
+  Layers,
+  Orbit,
+  RotateCcw,
+  RotateCw,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
+import type { GymHevyProjection, HeatmapMetric } from '@/lib/gym/mapper';
 import type { AvatarFrameState } from '@/lib/gym/replay';
 import type { FloorKind, GymSpec, GymStation, StationKind, StationRotation } from '@/lib/gym/schema';
-import { HABBO_WORLD_PALETTE, type HabboWorldPalette } from './palette';
 import {
-  drawFloorTile,
-  drawPixelAvatar,
-  drawRoomWalls,
-  drawStationSprite,
-  screenToIso,
-  TILE_H,
-  TILE_W,
-  WALL_HEIGHT,
-} from './sprites';
+  createGymCamera,
+  getEffectiveYaw,
+  panVoxelCamera,
+  screenToWorldGround,
+  snapCameraYaw90,
+  stepVoxelCamera,
+  TILE_VOXELS,
+  type VoxelCameraState,
+} from './voxel/camera';
+import { GymVoxelRenderer } from './voxel/renderer';
 
 export type BuilderTool =
   | { kind: 'select' }
@@ -39,19 +46,6 @@ export interface IsometricGymCanvasProps {
   livePulseEnabled?: boolean;
 }
 
-function heatColorForIntensity(
-  intensity: number,
-  p: HabboWorldPalette,
-  metric: HeatmapMetric,
-): string {
-  if (metric === 'recency') {
-    return intensity > 0.55 ? p.heatLive : intensity > 0.25 ? p.heatCool : p.heatMid;
-  }
-  if (intensity > 0.72) return p.heatHot;
-  if (intensity > 0.4) return p.heatMid;
-  return p.heatCool;
-}
-
 export function IsometricGymCanvas({
   gym,
   projection,
@@ -67,8 +61,14 @@ export function IsometricGymCanvas({
 }: IsometricGymCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const [zoom, setZoom] = useState<number>(1.15);
-  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const rendererRef = useRef<GymVoxelRenderer | null>(null);
+  const cameraRef = useRef<VoxelCameraState>(
+    createGymCamera(gym.grid.width, gym.grid.height),
+  );
+  const lastGymIdRef = useRef<string>(gym.id);
+
+  const [autoRotate, setAutoRotate] = useState<boolean>(false);
+  const [explodedSlices, setExplodedSlices] = useState<boolean>(false);
   const [hoveredTile, setHoveredTile] = useState<{ x: number; y: number } | null>(null);
   const [canvasSize, setCanvasSize] = useState<{ width: number; height: number }>({
     width: 820,
@@ -77,12 +77,23 @@ export function IsometricGymCanvas({
 
   const dragRef = useRef<{
     active: boolean;
+    mode: 'pan' | 'orbit';
     moved: boolean;
-    startX: number;
-    startY: number;
-    originPanX: number;
-    originPanY: number;
-  }>({ active: false, moved: false, startX: 0, startY: 0, originPanX: 0, originPanY: 0 });
+    lastX: number;
+    lastY: number;
+  }>({ active: false, mode: 'pan', moved: false, lastX: 0, lastY: 0 });
+
+  // Re-center camera when switching to a different gym in the Atlas
+  useEffect(() => {
+    if (lastGymIdRef.current !== gym.id) {
+      lastGymIdRef.current = gym.id;
+      cameraRef.current = createGymCamera(gym.grid.width, gym.grid.height);
+    }
+  }, [gym.grid.height, gym.grid.width, gym.id]);
+
+  useEffect(() => {
+    cameraRef.current.sliceSpread = explodedSlices ? 1.85 : 1.0;
+  }, [explodedSlices]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -92,33 +103,38 @@ export function IsometricGymCanvas({
       if (!rect) return;
       setCanvasSize({
         width: Math.max(320, Math.floor(rect.width)),
-        height: Math.max(440, Math.min(600, Math.floor(rect.width * 0.62))),
+        height: Math.max(460, Math.min(620, Math.floor(rect.width * 0.64))),
       });
     });
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
 
-  const getOrigin = useCallback(() => {
-    const isoHeight = (gym.grid.width + gym.grid.height) * (TILE_H / 2);
-    const originX =
-      canvasSize.width / (2 * zoom) +
-      ((gym.grid.height - gym.grid.width) * (TILE_W / 4)) +
-      pan.x / zoom;
-    const originY =
-      Math.max(WALL_HEIGHT + 24, (canvasSize.height / zoom - isoHeight) / 2 + 26) + pan.y / zoom;
-    return { originX, originY };
-  }, [canvasSize.height, canvasSize.width, gym.grid.height, gym.grid.width, pan.x, pan.y, zoom]);
+  // Q / E keyboard rotation shortcuts
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+      if (event.key.toLowerCase() === 'q') {
+        snapCameraYaw90(cameraRef.current, -1);
+      } else if (event.key.toLowerCase() === 'e') {
+        snapCameraYaw90(cameraRef.current, 1);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
-  const shouldAnimate =
-    Boolean(avatarState) || livePulseEnabled || heatmapMetric === 'recency';
-
-  const drawScene = useCallback(
+  const renderOnce = useCallback(
     (timeMs: number) => {
       const canvas = canvasRef.current;
       if (!canvas) return;
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
+
+      if (!rendererRef.current) {
+        rendererRef.current = new GymVoxelRenderer();
+      }
 
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const targetW = Math.floor(canvasSize.width * dpr);
@@ -128,120 +144,36 @@ export function IsometricGymCanvas({
         canvas.height = targetH;
       }
 
-      const palette = HABBO_WORLD_PALETTE;
-      const { originX, originY } = getOrigin();
+      const ghostStation: GymStation | null =
+        builderMode && hoveredTile && builderTool.kind === 'station'
+          ? {
+              id: '__ghost__',
+              kind: builderTool.stationKind,
+              x: hoveredTile.x,
+              y: hoveredTile.y,
+              rotation: builderTool.rotation,
+            }
+          : null;
 
       ctx.save();
       ctx.scale(dpr, dpr);
-      ctx.imageSmoothingEnabled = false;
-
-      // Rich Habbo studio backdrop
-      ctx.fillStyle = palette.backdrop;
-      ctx.fillRect(0, 0, canvasSize.width, canvasSize.height);
-
-      // Subtle architectural dot grid in background
-      ctx.fillStyle = palette.backdropGrid;
-      for (let y = 16; y < canvasSize.height; y += 24) {
-        for (let x = 16; x < canvasSize.width; x += 24) {
-          ctx.fillRect(x, y, 2, 2);
-        }
-      }
-
-      ctx.scale(zoom, zoom);
-
-      // 1. Cut-away Habbo room back walls
-      drawRoomWalls(ctx, gym.grid.width, gym.grid.height, originX, originY, palette);
-
-      // Map stations by tile for quick lookup
-      const stationByTile = new Map<string, GymStation>();
-      for (const st of gym.stations) {
-        stationByTile.set(`${st.x},${st.y}`, st);
-      }
-      const pathTiles = new Set(highlightPath.map((pt) => `${pt.x},${pt.y}`));
-      const pulsePhase = (timeMs / 450) % (Math.PI * 2);
-
-      // 2. Floor pass in strict back-to-front painter's order (gx + gy)
-      for (let gy = 0; gy < gym.grid.height; gy++) {
-        for (let gx = 0; gx < gym.grid.width; gx++) {
-          const floorKind = getFloorKindAt(gym, gx, gy);
-          const station = stationByTile.get(`${gx},${gy}`);
-          const stats = station ? projection.byStationId[station.id] : undefined;
-          const intensity = getStationIntensity(stats, projection, heatmapMetric);
-          const onReplayPath = pathTiles.has(`${gx},${gy}`);
-          const effectiveIntensity = onReplayPath ? Math.max(intensity, 0.35) : intensity;
-          const heatColor = onReplayPath
-            ? palette.replayPath
-            : heatColorForIntensity(intensity, palette, heatmapMetric);
-
-          const isHovered = hoveredTile?.x === gx && hoveredTile?.y === gy;
-          const isSelected = Boolean(station && station.id === selectedStationId);
-
-          drawFloorTile(ctx, gx, gy, floorKind, originX, originY, palette, {
-            showLeftSlab: gy === gym.grid.height - 1 || getFloorKindAt(gym, gx, gy + 1) === 'void',
-            showRightSlab: gx === gym.grid.width - 1 || getFloorKindAt(gym, gx + 1, gy) === 'void',
-            heatIntensity: effectiveIntensity,
-            heatColor,
-            isHovered,
-            isSelected,
-            pulsePhase: livePulseEnabled || heatmapMetric === 'recency' ? pulsePhase : 0,
-          });
-        }
-      }
-
-      // 3. Collect renderable entities (stations + ghost preview + avatar) and depth-sort by (x + y)
-      type Drawable = { depth: number; draw: () => void };
-      const drawables: Drawable[] = [];
-
-      for (const station of gym.stations) {
-        const stats = projection.byStationId[station.id];
-        const intensity = getStationIntensity(stats, projection, heatmapMetric);
-        const heatColor = heatColorForIntensity(intensity, palette, heatmapMetric);
-        drawables.push({
-          depth: station.x + station.y + 0.1,
-          draw: () =>
-            drawStationSprite(ctx, station, originX, originY, palette, {
-              selected: station.id === selectedStationId,
-              heatIntensity: intensity,
-              heatColor,
-              pulsePhase,
-              isLivePulse: livePulseEnabled || heatmapMetric === 'recency',
-            }),
-        });
-      }
-
-      if (builderMode && hoveredTile && builderTool.kind === 'station') {
-        const ghostStation: GymStation = {
-          id: '__ghost__',
-          kind: builderTool.stationKind,
-          x: hoveredTile.x,
-          y: hoveredTile.y,
-          rotation: builderTool.rotation,
-        };
-        drawables.push({
-          depth: hoveredTile.x + hoveredTile.y + 0.15,
-          draw: () =>
-            drawStationSprite(ctx, ghostStation, originX, originY, palette, {
-              ghost: true,
-              heatIntensity: 0,
-              heatColor: palette.cursorSelect,
-              pulsePhase: 0,
-              isLivePulse: false,
-            }),
-        });
-      }
-
-      if (avatarState) {
-        drawables.push({
-          depth: avatarState.x + avatarState.y + 0.35,
-          draw: () => drawPixelAvatar(ctx, avatarState, originX, originY, palette, timeMs),
-        });
-      }
-
-      drawables.sort((a, b) => a.depth - b.depth);
-      for (const item of drawables) {
-        item.draw();
-      }
-
+      rendererRef.current.render({
+        ctx,
+        viewW: canvasSize.width,
+        viewH: canvasSize.height,
+        gym,
+        projection,
+        heatmapMetric,
+        cam: cameraRef.current,
+        yawMode: 'smooth',
+        selectedStationId,
+        hoveredTile,
+        ghostStation,
+        avatarState,
+        highlightPath,
+        livePulseEnabled,
+        timeMs,
+      });
       ctx.restore();
     },
     [
@@ -250,7 +182,6 @@ export function IsometricGymCanvas({
       builderTool,
       canvasSize.height,
       canvasSize.width,
-      getOrigin,
       gym,
       heatmapMetric,
       highlightPath,
@@ -258,34 +189,43 @@ export function IsometricGymCanvas({
       livePulseEnabled,
       projection,
       selectedStationId,
-      zoom,
     ],
   );
 
+  // Smooth animation loop (steps camera easing, auto-orbit, avatar animation, and live pulse)
   useEffect(() => {
-    // Re-render whenever theme level or scene dependencies change.
     let frameId = 0;
-    if (!shouldAnimate) {
-      drawScene(performance.now());
-      return;
-    }
+    let prev = performance.now();
 
     const tick = (now: number) => {
-      drawScene(now);
+      const dt = (now - prev) / 1000;
+      prev = now;
+      stepVoxelCamera(
+        cameraRef.current,
+        dt,
+        gym.grid.width,
+        gym.grid.height,
+        autoRotate,
+      );
+      renderOnce(now);
       frameId = window.requestAnimationFrame(tick);
     };
+
     frameId = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(frameId);
-  }, [drawScene, shouldAnimate]);
+  }, [autoRotate, gym.grid.height, gym.grid.width, renderOnce]);
 
   const tileFromPointer = (clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
     if (!canvas) return null;
     const rect = canvas.getBoundingClientRect();
-    const sx = (clientX - rect.left) / zoom;
-    const sy = (clientY - rect.top) / zoom;
-    const { originX, originY } = getOrigin();
-    const { gx, gy } = screenToIso(sx, sy, originX, originY);
+    const sx = clientX - rect.left;
+    const sy = clientY - rect.top;
+    const cam = cameraRef.current;
+    const yaw = getEffectiveYaw(cam, 'smooth');
+    const { wx, wy } = screenToWorldGround(sx, sy, cam, canvasSize.width, canvasSize.height, yaw);
+    const gx = Math.floor(wx / TILE_VOXELS);
+    const gy = Math.floor(wy / TILE_VOXELS);
     if (gx < 0 || gy < 0 || gx >= gym.grid.width || gy >= gym.grid.height) {
       return null;
     }
@@ -293,26 +233,33 @@ export function IsometricGymCanvas({
   };
 
   const handlePointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    const isOrbit = event.button === 2 || event.shiftKey;
     dragRef.current = {
       active: true,
+      mode: isOrbit ? 'orbit' : 'pan',
       moved: false,
-      startX: event.clientX,
-      startY: event.clientY,
-      originPanX: pan.x,
-      originPanY: pan.y,
+      lastX: event.clientX,
+      lastY: event.clientY,
     };
   };
 
   const handlePointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
-    if (dragRef.current.active && (!builderMode || builderTool.kind === 'select')) {
-      const dx = event.clientX - dragRef.current.startX;
-      const dy = event.clientY - dragRef.current.startY;
-      if (Math.abs(dx) > 5 || Math.abs(dy) > 5) {
-        dragRef.current.moved = true;
-        setPan({
-          x: dragRef.current.originPanX + dx,
-          y: dragRef.current.originPanY + dy,
-        });
+    const drag = dragRef.current;
+    if (drag.active && (drag.mode === 'orbit' || !builderMode || builderTool.kind === 'select')) {
+      const dx = event.clientX - drag.lastX;
+      const dy = event.clientY - drag.lastY;
+      if (Math.abs(dx) > 2 || Math.abs(dy) > 2) {
+        drag.moved = true;
+        drag.lastX = event.clientX;
+        drag.lastY = event.clientY;
+        const cam = cameraRef.current;
+        if (drag.mode === 'orbit') {
+          setAutoRotate(false);
+          cam.targetYaw += dx * 0.01;
+          cam.targetSquash = Math.max(0.44, Math.min(0.8, cam.targetSquash + dy * 0.0025));
+        } else {
+          panVoxelCamera(cam, dx, dy, getEffectiveYaw(cam, 'smooth'));
+        }
       }
     }
     setHoveredTile(tileFromPointer(event.clientX, event.clientY));
@@ -320,8 +267,9 @@ export function IsometricGymCanvas({
 
   const handlePointerUp = (event: React.PointerEvent<HTMLCanvasElement>) => {
     const wasMoved = dragRef.current.moved;
+    const wasOrbit = dragRef.current.mode === 'orbit';
     dragRef.current.active = false;
-    if (wasMoved) return;
+    if (wasMoved || wasOrbit) return;
 
     const tile = tileFromPointer(event.clientX, event.clientY);
     if (!tile) {
@@ -342,7 +290,7 @@ export function IsometricGymCanvas({
     const canvas = canvasRef.current;
     if (!canvas) return;
     const link = document.createElement('a');
-    link.download = `${gym.id}.png`;
+    link.download = `${gym.id}-voxel.png`;
     link.href = canvas.toDataURL('image/png');
     link.click();
   };
@@ -356,9 +304,9 @@ export function IsometricGymCanvas({
     <div className="flex flex-col border-2 border-edge-strong bg-surface-base">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-edge-strong bg-surface-raised px-3 py-2">
         <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
-          <Badge accent="primary">CANVAS 2D · ISO PIXEL</Badge>
+          <Badge accent="primary">VOXEL STACK · 360°</Badge>
           <span className="text-content-muted">
-            {gym.grid.width}×{gym.grid.height} tiles · {gym.stations.length} stations
+            {gym.grid.width}×{gym.grid.height} · Q/E turn · Shift+drag orbit
           </span>
           {hoveredTile && (
             <span className="text-content-primary">
@@ -376,7 +324,45 @@ export function IsometricGymCanvas({
             type="button"
             variant="secondary"
             size="sm"
-            onClick={() => setZoom((z) => Math.max(0.75, Number((z - 0.15).toFixed(2))))}
+            onClick={() => snapCameraYaw90(cameraRef.current, -1)}
+            aria-label="Rotate gym 90 degrees left"
+          >
+            <RotateCcw className="h-4 w-4" aria-hidden="true" />
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() => snapCameraYaw90(cameraRef.current, 1)}
+            aria-label="Rotate gym 90 degrees right"
+          >
+            <RotateCw className="h-4 w-4" aria-hidden="true" />
+          </Button>
+          <Button
+            type="button"
+            variant={autoRotate ? 'primary' : 'secondary'}
+            size="sm"
+            onClick={() => setAutoRotate((v) => !v)}
+            aria-label="Toggle auto orbit"
+          >
+            <Orbit className="h-4 w-4" aria-hidden="true" />
+          </Button>
+          <Button
+            type="button"
+            variant={explodedSlices ? 'primary' : 'secondary'}
+            size="sm"
+            onClick={() => setExplodedSlices((v) => !v)}
+            aria-label="Toggle exploded voxel slices"
+          >
+            <Layers className="h-4 w-4" aria-hidden="true" />
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              cameraRef.current.targetZoom = Math.max(1.15, cameraRef.current.targetZoom - 0.35);
+            }}
             aria-label="Zoom out"
           >
             <ZoomOut className="h-4 w-4" aria-hidden="true" />
@@ -385,29 +371,14 @@ export function IsometricGymCanvas({
             type="button"
             variant="secondary"
             size="sm"
-            onClick={() => setZoom((z) => Math.min(2.0, Number((z + 0.15).toFixed(2))))}
+            onClick={() => {
+              cameraRef.current.targetZoom = Math.min(4.2, cameraRef.current.targetZoom + 0.35);
+            }}
             aria-label="Zoom in"
           >
             <ZoomIn className="h-4 w-4" aria-hidden="true" />
           </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={() => {
-              setZoom(1.15);
-              setPan({ x: 0, y: 0 });
-            }}
-            aria-label="Reset camera"
-          >
-            <RotateCcw className="h-4 w-4" aria-hidden="true" />
-          </Button>
-          <Button
-            type="button"
-            variant="inverse"
-            size="sm"
-            onClick={handleExportPng}
-          >
+          <Button type="button" variant="inverse" size="sm" onClick={handleExportPng}>
             <Camera className="h-4 w-4" aria-hidden="true" />
             <span>PNG</span>
           </Button>
@@ -419,7 +390,8 @@ export function IsometricGymCanvas({
           ref={canvasRef}
           style={{ width: canvasSize.width, height: canvasSize.height }}
           className="block cursor-crosshair touch-none select-none"
-          aria-label={`Isometric pixel-art gym floorplan for ${gym.name}`}
+          aria-label={`3D voxel-stack isometric gym diorama for ${gym.name}`}
+          onContextMenu={(e) => e.preventDefault()}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}

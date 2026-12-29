@@ -13,7 +13,10 @@ import { fileURLToPath } from 'node:url';
 import { TOKEN_RULES, scanTokenRules } from '@rtkelly-labs/design-system';
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../src');
-const SKIP_RELATIVE = new Set(['components/gym/palette.ts']);
+const SKIP_RELATIVE = new Set([
+  'components/gym/palette.ts',
+  'components/gym/voxel/materials.ts',
+]);
 
 function walk(dir, found = []) {
   for (const entry of readdirSync(dir)) {
