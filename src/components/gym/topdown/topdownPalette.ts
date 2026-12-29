@@ -204,6 +204,24 @@ export interface TopDownPalette {
   calibrationPin: string;
   calibrationTextBg: string;
 
+  // Lane B: cached micro-surface material textures
+  concreteGrainA: string;
+  concreteGrainB: string;
+  woodGrainDark: string;
+  woodEndJoint: string;
+  rubberBrush: string;
+  turfMowLight: string;
+  turfMowDark: string;
+  asphaltAggregateA: string;
+  asphaltAggregateB: string;
+
+  // Lane B: organic ink-and-wash canopy & crisp architectural vehicles
+  treeCanopySun: string;
+  treeCanopyShade: string;
+  treeInk: string;
+  carRoof: string;
+  carPanelSeam: string;
+
   // Desaturation neutral swatch
   neutralGrey: string;
 }
@@ -354,6 +372,24 @@ export const TOPDOWN_PALETTES: Record<TopDownTheme, TopDownPalette> = {
     calibrationPin: '#FFA841',
     calibrationTextBg: '#1E232A',
 
+    // Lane B micro-surface textures
+    concreteGrainA: 'rgba(110, 105, 92, 0.10)',
+    concreteGrainB: 'rgba(255, 252, 244, 0.16)',
+    woodGrainDark: 'rgba(122, 82, 40, 0.26)',
+    woodEndJoint: 'rgba(124, 88, 48, 0.34)',
+    rubberBrush: 'rgba(58, 61, 66, 0.10)',
+    turfMowLight: 'rgba(196, 220, 176, 0.20)',
+    turfMowDark: 'rgba(52, 72, 46, 0.16)',
+    asphaltAggregateA: 'rgba(255, 255, 255, 0.05)',
+    asphaltAggregateB: 'rgba(10, 12, 16, 0.22)',
+
+    // Lane B organic canopy & vehicles
+    treeCanopySun: '#A1BD72',
+    treeCanopyShade: '#3A5330',
+    treeInk: '#26391F',
+    carRoof: '#393F49',
+    carPanelSeam: 'rgba(18, 22, 28, 0.30)',
+
     neutralGrey: '#808080',
   },
 
@@ -502,6 +538,24 @@ export const TOPDOWN_PALETTES: Record<TopDownTheme, TopDownPalette> = {
     calibrationPin: '#FFCF67',
     calibrationTextBg: '#0F141B',
 
+    // Lane B micro-surface textures
+    concreteGrainA: 'rgba(175, 198, 224, 0.06)',
+    concreteGrainB: 'rgba(28, 40, 56, 0.16)',
+    woodGrainDark: 'rgba(0, 0, 0, 0.34)',
+    woodEndJoint: 'rgba(120, 100, 78, 0.20)',
+    rubberBrush: 'rgba(148, 174, 204, 0.10)',
+    turfMowLight: 'rgba(168, 210, 192, 0.12)',
+    turfMowDark: 'rgba(2, 8, 6, 0.24)',
+    asphaltAggregateA: 'rgba(175, 198, 224, 0.04)',
+    asphaltAggregateB: 'rgba(0, 0, 0, 0.26)',
+
+    // Lane B organic canopy & vehicles
+    treeCanopySun: '#4A8567',
+    treeCanopyShade: '#12281F',
+    treeInk: '#69A28E',
+    carRoof: '#0A0F16',
+    carPanelSeam: 'rgba(150, 185, 220, 0.20)',
+
     neutralGrey: '#808080',
   },
 };
@@ -629,6 +683,22 @@ export function withAlpha(hex: string, alpha: number): string {
   const { r, g, b } = parseHexRgb(hex);
   const a = Number.isFinite(alpha) ? Math.max(0, Math.min(1, alpha)) : 0;
   return `rgba(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)}, ${a.toFixed(3)})`;
+}
+
+/**
+ * Deterministic, seed-only PRNG (mulberry32). Produces a stable [0, 1) stream
+ * for seeded procedural detail — zero dependency on `Math.random()`, so renders
+ * stay byte-identical across passes and machines.
+ */
+export function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
 
 export interface MuscleTerritoryStyle {
